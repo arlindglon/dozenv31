@@ -1,0 +1,2002 @@
+     1→// =============================================================================
+     2→// Roulette AI Prediction Engine v4.0 — Enhanced with 12 Advanced Subsystems
+     3→// =============================================================================
+     4→// Retains all original combov4 systems:
+     5→//   - 3 Pattern Systems (BEEM, Two-Dozen, Same-Dozen)
+     6→//   - Deep4 Pattern System
+     7→//   - PatternLearner (hit/miss, weight adjustment *1.08 / *0.88)
+     8→//   - 1st & 2nd Order Markov Chains
+     9→//   - GapAnalyzer (gap analysis, due scores, overdue, coldest dozen)
+    10→//   - Dynamic System Weighting (70% recent + 30% overall)
+    11→//   - Recovery Mode (gap + recurring miss + last dozen)
+    12→//   - Same-Dozen Streak Detection (3+ in a row)
+    13→//   - Recurring Miss Dozen tracking
+    14→//   - Consensus Scoring with source tracking
+    15→//   - AI Learning Override (>1.3x weight replaces prediction)
+    16→//   - Recent Frequency Analysis (boost pairs with frequent dozens in last 10)
+    17→//   - Anti-consecutive-miss adjustment
+    18→//   - Serialization / Deserialization
+    19→//
+    20→// NEW Advanced Systems:
+    21→//   1. Bayesian Inference Engine
+    22→//   2. Exponential Moving Average (EMA) Weights
+    23→//   3. Shannon Entropy Signal Quality
+    24→//   4. Oscillation Detector
+    25→//   5. Chi-Square Goodness of Fit
+    26→//   6. Windowed Performance Tracking
+    27→//   7. Confidence Calibration System
+    28→//   8. Meta-Learner (System Selection Optimizer)
+    29→//   9. Advanced Ensemble Fusion (Borda Count)
+    30→//  10. Statistical Anomaly Detection
+    31→//  11. Decay-based Memory
+    32→//  12. Noise Reduction Filter
+    33→// =============================================================================
+    34→
+    35→import {
+    36→  Dozen, Prediction, SystemPrediction, PatternType,
+    37→  SpinRecord, PatternMemoryEntry, MarkovNode,
+    38→  getDozen, formatPrediction,
+    39→  BayesianState, EntropyState, MetaLearnerState,
+    40→  OscillationState, ChiSquareState, WindowedPerformance,
+    41→  ConfidenceCalibration, MetaPredictionInfo,
+    42→} from './types';
+    43→import { AdaptiveLearner, ContextVector, LearningAdjustment } from './adaptive-learner';
+    44→
+    45→// =============================================================================
+    46→// HARDCODED PATTERN LOOKUP TABLES (exact from original combov4)
+    47→// =============================================================================
+    48→
+    49→const BEEM_SYSTEM1: Record<string, number[]> = {
+    50→  '1-2-3': [1, 3], '2-3-1': [1, 2], '3-1-2': [2, 3],
+    51→  '1-3-2': [1, 2], '2-1-3': [2, 3], '3-2-1': [1, 3],
+    52→};
+    53→const BEEM_SYSTEM2: Record<string, number[]> = {
+    54→  '1-2-3': [2, 3], '2-3-1': [1, 3], '3-1-2': [1, 2],
+    55→  '1-3-2': [2, 3], '2-1-3': [1, 3], '3-2-1': [1, 2],
+    56→};
+    57→const BEEM_SYSTEM3: Record<string, number[]> = {
+    58→  '1-2-3': [2, 3], '2-3-1': [1, 3], '3-1-2': [1, 2],
+    59→  '1-3-2': [1, 3], '2-1-3': [1, 2], '3-2-1': [2, 3],
+    60→};
+    61→
+    62→const TWO_DOZEN_SYSTEM1: Record<string, number[]> = {
+    63→  '1-2': [1, 2], '2-3': [1, 3], '1-3': [1, 2],
+    64→  '3-2': [1, 3], '3-1': [1, 2], '2-1': [1, 2],
+    65→};
+    66→const TWO_DOZEN_SYSTEM2: Record<string, number[]> = {
+    67→  '1-2': [2, 3], '2-3': [1, 3], '1-3': [1, 2],
+    68→  '3-2': [1, 3], '3-1': [1, 2], '2-1': [2, 3],
+    69→};
+    70→const TWO_DOZEN_SYSTEM3: Record<string, number[]> = {
+    71→  '1-2': [1, 3], '2-3': [1, 2], '1-3': [2, 3],
+    72→  '3-2': [1, 2], '3-1': [2, 3], '2-1': [1, 3],
+    73→};
+    74→
+    75→const SAME_DOZEN_SYSTEM1: Record<string, number[]> = {
+    76→  '1-1': [1, 2], '2-2': [2, 3], '3-3': [2, 3],
+    77→};
+    78→const SAME_DOZEN_SYSTEM2: Record<string, number[]> = {
+    79→  '1-1': [2, 3], '2-2': [1, 3], '3-3': [1, 3],
+    80→};
+    81→const SAME_DOZEN_SYSTEM3: Record<string, number[]> = {
+    82→  '1-1': [1, 3], '2-2': [1, 2], '3-3': [1, 2],
+    83→};
+    84→
+    85→const DEEP4_SYSTEM: Record<string, number[]> = {
+    86→  '1-1-1-2': [1, 2], '1-1-1-3': [1, 3],
+    87→  '2-2-2-1': [2, 3], '2-2-2-3': [2, 3],
+    88→  '3-3-3-1': [1, 3], '3-3-3-2': [2, 3],
+    89→  '1-2-1-2': [1, 3], '2-1-2-1': [2, 3],
+    90→  '1-3-1-3': [1, 2], '3-1-3-1': [2, 3],
+    91→  '2-3-2-3': [1, 2], '3-2-3-2': [1, 3],
+    92→  '1-2-3-1': [1, 2], '1-3-2-1': [1, 3],
+    93→  '2-1-3-2': [2, 3], '2-3-1-2': [1, 2],
+    94→  '3-1-2-3': [1, 3], '3-2-1-3': [2, 3],
+    95→};
+    96→
+    97→// =============================================================================
+    98→// CONSTANTS
+    99→// =============================================================================
+   100→
+   101→/** EMA smoothing factor for weight updates */
+   102→const EMA_ALPHA = 0.15;
+   103→/** EMA smoothing factor for win rate tracking */
+   104→const EMA_WIN_RATE_ALPHA = 0.1;
+   105→/** Pattern learner hit boost multiplier */
+   106→const HIT_BOOST = 1.08;
+   107→/** Pattern learner miss penalty multiplier */
+   108→const MISS_PENALTY = 0.88;
+   109→/** AI learning override threshold — replace prediction if AI weight > 1.3x original */
+   110→const AI_OVERRIDE_THRESHOLD = 1.3;
+   111→/** Recovery mode triggers after this many consecutive misses */
+   112→const RECOVERY_MISS_THRESHOLD = 1;
+   113→/** STRONG override: after this many consecutive misses, FORCE change prediction */
+   114→const STRONG_RECOVERY_THRESHOLD = 2;
+   115→/** EMERGENCY override: after this many consecutive misses, force hot dozen */
+   116→const EMERGENCY_RECOVERY_THRESHOLD = 3;
+   117→/** CRITICAL override: after this many consecutive misses, completely randomize strategy */
+   118→const CRITICAL_RECOVERY_THRESHOLD = 4;
+   119→/** Hot dozen lookback window */
+   120→const HOT_DOZEN_WINDOW = 10;
+   121→/** Same-dozen streak threshold */
+   122→const STREAK_THRESHOLD = 3;
+   123→/** Decay factor per spin for memory (half-life ~35 spins) */
+   124→const DECAY_FACTOR = 0.98;
+   125→/** Minimum observations for chi-square significance */
+   126→const CHI_SQUARE_MIN_OBS = 10;
+   127→/** Confidence calibration bucket size (10%) */
+   128→const CALIBRATION_BUCKET_SIZE = 10;
+   129→/** Anomaly detection: number of standard deviations */
+   130→const ANOMALY_STD_THRESHOLD = 2;
+   131→/** Noise filter: minimum accuracy to include subsystem */
+   132→const NOISE_FILTER_MIN_ACCURACY = 0.3;
+   133→/** Max confidence change per spin (smoothing) */
+   134→const MAX_CONFIDENCE_DELTA = 0.1;
+   135→
+   136→// =============================================================================
+   137→// HistoryEntry interface (exported for use in API and frontend)
+   138→// =============================================================================
+   139→
+   140→export interface HistoryEntry {
+   141→  uniqueId: number;
+   142→  result: string;
+   143→  triggerNumber: number;
+   144→  totalNumber: number;
+   145→  isWin: boolean;
+   146→  explanation: string;
+   147→  system1Result: string;
+   148→  system2Result: string;
+   149→  system3Result: string;
+   150→  combinedResult: string;
+   151→  patternType: PatternType;
+   152→}
+   153→
+   154→// =============================================================================
+   155→// PatternLearner — Enhanced with EMA, Decay, Bayesian integration
+   156→// =============================================================================
+   157→
+   158→class PatternLearner {
+   159→  private memory: Map<string, PatternMemoryEntry> = new Map();
+   160→  private spinCount = 0;
+   161→
+   162→  /** Record a pattern hit/miss and update weights with EMA + decay */
+   163→  record(patternKey: string, predictedDozens: number[], hit: boolean): void {
+   164→    this.spinCount++;
+   165→    let entry = this.memory.get(patternKey);
+   166→
+   167→    if (!entry) {
+   168→      entry = {
+   169→        patternKey,
+   170→        predictedDozens,
+   171→        hitCount: 0,
+   172→        missCount: 0,
+   173→        weight: 1.0,
+   174→        emaWeight: 1.0,
+   175→        lastSeen: this.spinCount,
+   176→        bayesianPrior: 1 / 3,
+   177→        bayesianPosterior: 1 / 3,
+   178→      };
+   179→      this.memory.set(patternKey, entry);
+   180→    }
+   181→
+   182→    // Apply decay-based memory to all entries
+   183→    this.applyDecay();
+   184→
+   185→    if (hit) {
+   186→      entry.hitCount++;
+   187→      // Original multiplicative boost
+   188→      const newWeight = entry.weight * HIT_BOOST;
+   189→      // EMA smoothing: blend old EMA with new value
+   190→      entry.emaWeight = EMA_ALPHA * newWeight + (1 - EMA_ALPHA) * entry.emaWeight;
+   191→      entry.weight = newWeight;
+   192→    } else {
+   193→      entry.missCount++;
+   194→      const newWeight = entry.weight * MISS_PENALTY;
+   195→      entry.emaWeight = EMA_ALPHA * newWeight + (1 - EMA_ALPHA) * entry.emaWeight;
+   196→      entry.weight = newWeight;
+   197→    }
+   198→
+   199→    // Update Bayesian posterior
+   200→    const totalObservations = entry.hitCount + entry.missCount;
+   201→    const likelihood = totalObservations > 0 ? entry.hitCount / totalObservations : 0.5;
+   202→    entry.bayesianPosterior = (likelihood * entry.bayesianPrior) / 
+   203→      Math.max(0.001, (likelihood * entry.bayesianPrior + (1 - likelihood) * (1 - entry.bayesianPrior)));
+   204→
+   205→    entry.lastSeen = this.spinCount;
+   206→  }
+   207→
+   208→  /** Apply exponential decay to all memory entries */
+   209→  private applyDecay(): void {
+   210→    for (const entry of Array.from(this.memory.values())) {
+   211→      const age = this.spinCount - entry.lastSeen;
+   212→      const decayMultiplier = Math.pow(DECAY_FACTOR, age);
+   213→      entry.weight *= decayMultiplier > 0.5 ? 1 : DECAY_FACTOR; // soft decay
+   214→      entry.emaWeight *= DECAY_FACTOR;
+   215→      // Normalize: don't let weights go below 0.1
+   216→      entry.weight = Math.max(0.1, entry.weight);
+   217→      entry.emaWeight = Math.max(0.1, entry.emaWeight);
+   218→    }
+   219→  }
+   220→
+   221→  /** Get the learned weight for a pattern (uses EMA for smoothness) */
+   222→  getWeight(patternKey: string): number {
+   223→    const entry = this.memory.get(patternKey);
+   224→    return entry ? entry.emaWeight : 1.0;
+   225→  }
+   226→
+   227→  /** Get the Bayesian posterior for a pattern */
+   228→  getBayesianPosterior(patternKey: string): number {
+   229→    const entry = this.memory.get(patternKey);
+   230→    return entry ? entry.bayesianPosterior : 1 / 3;
+   231→  }
+   232→
+   233→  /** Get all memory entries (for serialization) */
+   234→  getAll(): PatternMemoryEntry[] {
+   235→    return Array.from(this.memory.values());
+   236→  }
+   237→
+   238→  /** Restore from serialized state */
+   239→  restore(entries: PatternMemoryEntry[]): void {
+   240→    this.memory.clear();
+   241→    for (const entry of entries) {
+   242→      this.memory.set(entry.patternKey, { ...entry });
+   243→    }
+   244→  }
+   245→
+   246→  get size(): number {
+   247→    return this.memory.size;
+   248→  }
+   249→}
+   250→
+   251→// =============================================================================
+   252→// GapAnalyzer — Gap analysis, due scores, overdue detection, coldest dozen
+   253→// =============================================================================
+   254→
+   255→class GapAnalyzer {
+   256→  private lastSeen: Map<number, number> = new Map(); // dozen -> last spin index
+   257→  private spinCount = 0;
+   258→
+   259→  /** Update gap tracking with a new spin */
+   260→  update(dozen: Dozen): void {
+   261→    if (dozen === 0) return; // skip zero
+   262→    this.spinCount++;
+   263→    this.lastSeen.set(dozen, this.spinCount);
+   264→  }
+   265→
+   266→  /** Get current gap for a dozen */
+   267→  getGap(dozen: number): number {
+   268→    if (!this.lastSeen.has(dozen)) return this.spinCount + 1;
+   269→    return this.spinCount - this.lastSeen.get(dozen)!;
+   270→  }
+   271→
+   272→  /** Calculate due score — higher means more overdue */
+   273→  getDueScore(dozen: number): number {
+   274→    const gap = this.getGap(dozen);
+   275→    // Due score increases quadratically with gap
+   276→    return gap * gap * 0.01;
+   277→  }
+   278→
+   279→  /** Check if a dozen is overdue (gap > 1.5x expected) */
+   280→  isOverdue(dozen: number): boolean {
+   281→    const gap = this.getGap(dozen);
+   282→    // Expected gap for 1/3 probability is ~3 spins
+   283→    return gap > 5;
+   284→  }
+   285→
+   286→  /** Get the coldest dozen (highest gap) */
+   287→  getColdestDozen(): number {
+   288→    let coldest = 1;
+   289→    let maxGap = -1;
+   290→    for (const d of [1, 2, 3]) {
+   291→      const gap = this.getGap(d);
+   292→      if (gap > maxGap) {
+   293→        maxGap = gap;
+   294→        coldest = d;
+   295→      }
+   296→    }
+   297→    return coldest;
+   298→  }
+   299→
+   300→  /** Get the second coldest dozen */
+   301→  getSecondColdest(): number {
+   302→    const gaps = [1, 2, 3].map(d => ({ dozen: d, gap: this.getGap(d) }));
+   303→    gaps.sort((a, b) => b.gap - a.gap);
+   304→    return gaps[1].dozen;
+   305→  }
+   306→
+   307→  /** Get all gap data */
+   308→  getGapData(): Record<number, { gap: number; dueScore: number; overdue: boolean }> {
+   309→    const result: Record<number, { gap: number; dueScore: number; overdue: boolean }> = {};
+   310→    for (const d of [1, 2, 3]) {
+   311→      result[d] = {
+   312→        gap: this.getGap(d),
+   313→        dueScore: this.getDueScore(d),
+   314→        overdue: this.isOverdue(d),
+   315→      };
+   316→    }
+   317→    return result;
+   318→  }
+   319→
+   320→  /** Serialize state */
+   321→  serialize(): { lastSeen: Record<number, number>; spinCount: number } {
+   322→    return {
+   323→      lastSeen: Object.fromEntries(this.lastSeen),
+   324→      spinCount: this.spinCount,
+   325→    };
+   326→  }
+   327→
+   328→  /** Restore from serialized state */
+   329→  restore(data: { lastSeen: Record<number, number>; spinCount: number }): void {
+   330→    this.lastSeen = new Map(Object.entries(data.lastSeen).map(([k, v]) => [Number(k), v]));
+   331→    this.spinCount = data.spinCount;
+   332→  }
+   333→}
+   334→
+   335→// =============================================================================
+   336→// BayesianEngine — Bayesian Inference for dozen prediction
+   337→// =============================================================================
+   338→
+   339→class BayesianEngine {
+   340→  /** Prior probability for each dozen (initially uniform 1/3) */
+   341→  private prior: Record<number, number> = { 1: 1 / 3, 2: 1 / 3, 3: 1 / 3 };
+   342→  /** Likelihood: P(pattern | dozen) — how often we see this pattern when this dozen hits */
+   343→  private likelihood: Map<string, Record<number, number>> = new Map();
+   344→  /** Posterior: P(dozen | pattern) */
+   345→  private posterior: Record<number, number> = { 1: 1 / 3, 2: 1 / 3, 3: 1 / 3 };
+   346→  /** Evidence count for tracking observation sufficiency */
+   347→  private evidenceCount = 0;
+   348→
+   349→  /** Update priors with a new observation */
+   350→  updatePrior(dozen: Dozen, patternKey: string): void {
+   351→    if (dozen === 0) return;
+   352→    this.evidenceCount++;
+   353→
+   354→    // Update likelihood: P(patternKey | dozen)
+   355→    let likelihoodForPattern = this.likelihood.get(patternKey);
+   356→    if (!likelihoodForPattern) {
+   357→      likelihoodForPattern = { 1: 0.01, 2: 0.01, 3: 0.01 }; // Laplace smoothing
+   358→      this.likelihood.set(patternKey, likelihoodForPattern);
+   359→    }
+   360→    likelihoodForPattern[dozen] += 1;
+   361→
+   362→    // Normalize likelihood
+   363→    const totalLikelihood = likelihoodForPattern[1] + likelihoodForPattern[2] + likelihoodForPattern[3];
+   364→    if (totalLikelihood > 0) {
+   365→      for (const d of [1, 2, 3]) {
+   366→        likelihoodForPattern[d] /= totalLikelihood;
+   367→      }
+   368→    }
+   369→
+   370→    // Update prior with EMA
+   371→    const alpha = 0.1;
+   372→    for (const d of [1, 2, 3]) {
+   373→      this.prior[d] = alpha * (d === dozen ? 1 : 0) + (1 - alpha) * this.prior[d];
+   374→    }
+   375→
+   376→    // Compute posterior using Bayes' theorem
+   377→    this.computePosterior(patternKey);
+   378→  }
+   379→
+   380→  /** Compute P(D | pattern) = P(pattern | D) * P(D) / P(pattern) */
+   381→  private computePosterior(patternKey: string): void {
+   382→    const likelihoodForPattern = this.likelihood.get(patternKey);
+   383→    if (!likelihoodForPattern) return;
+   384→
+   385→    let evidence = 0;
+   386→    for (const d of [1, 2, 3]) {
+   387→      evidence += likelihoodForPattern[d] * this.prior[d];
+   388→    }
+   389→    evidence = Math.max(evidence, 0.001); // prevent division by zero
+   390→
+   391→    for (const d of [1, 2, 3]) {
+   392→      this.posterior[d] = (likelihoodForPattern[d] * this.prior[d]) / evidence;
+   393→    }
+   394→  }
+   395→
+   396→  /** Get Bayesian prediction — the top 2 dozens by posterior probability */
+   397→  predict(patternKey: string): { dozens: number[]; confidence: number } | null {
+   398→    const likelihoodForPattern = this.likelihood.get(patternKey);
+   399→    if (!likelihoodForPattern || this.evidenceCount < 5) return null;
+   400→
+   401→    this.computePosterior(patternKey);
+   402→
+   403→    const sorted = ([1, 2, 3] as number[]).sort((a, b) => this.posterior[b] - this.posterior[a]);
+   404→    const topTwo = sorted.slice(0, 2);
+   405→    const confidence = (this.posterior[topTwo[0]] + this.posterior[topTwo[1]]) / 2;
+   406→
+   407→    return { dozens: topTwo, confidence: Math.min(confidence, 0.95) };
+   408→  }
+   409→
+   410→  /** Get posterior for a specific dozen */
+   411→  getPosterior(dozen: number): number {
+   412→    return this.posterior[dozen] || 1 / 3;
+   413→  }
+   414→
+   415→  /** Combine with Markov prediction using Bayesian model averaging */
+   416→  combineWithMarkov(
+   417→    markovPrediction: number[],
+   418→    markovWeight: number,
+   419→    bayesianWeight: number
+   420→  ): number[] {
+   421→    const scores: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+   422→    const totalWeight = markovWeight + bayesianWeight;
+   423→
+   424→    // Markov contribution
+   425→    for (const d of markovPrediction) {
+   426→      scores[d] += markovWeight / totalWeight;
+   427→    }
+   428→
+   429→    // Bayesian contribution
+   430→    for (const d of [1, 2, 3]) {
+   431→      scores[d] += this.posterior[d] * bayesianWeight / totalWeight;
+   432→    }
+   433→
+   434→    // Return top 2
+   435→    const sorted = ([1, 2, 3] as number[]).sort((a, b) => scores[b] - scores[a]);
+   436→    return sorted.slice(0, 2);
+   437→  }
+   438→
+   439→  /** Get current state for serialization */
+   440→  getState(): BayesianState {
+   441→    const likelihoodObj: Record<string, Record<number, number>> = {};
+   442→    this.likelihood.forEach((val, key) => {
+   443→      likelihoodObj[key] = { ...val };
+   444→    });
+   445→    return {
+   446→      prior: { ...this.prior },
+   447→      likelihood: likelihoodObj,
+   448→      posterior: { ...this.posterior },
+   449→      evidenceCount: this.evidenceCount,
+   450→    };
+   451→  }
+   452→
+   453→  /** Restore from serialized state */
+   454→  restore(state: BayesianState): void {
+   455→    this.prior = { ...state.prior };
+   456→    this.posterior = { ...state.posterior };
+   457→    this.evidenceCount = state.evidenceCount;
+   458→    this.likelihood = new Map();
+   459→    for (const [key, val] of Object.entries(state.likelihood)) {
+   460→      this.likelihood.set(key, { ...val });
+   461→    }
+   462→  }
+   463→}
+   464→
+   465→// =============================================================================
+   466→// EntropyAnalyzer — Shannon Entropy Signal Quality
+   467→// =============================================================================
+   468→
+   469→class EntropyAnalyzer {
+   470→  private recentDozens: number[] = [];
+   471→  private entropyHistory: number[] = [];
+   472→  private readonly maxHistory = 50;
+   473→
+   474→  /** Add a dozen observation and update entropy */
+   475→  update(dozen: Dozen): void {
+   476→    if (dozen === 0) return;
+   477→    this.recentDozens.push(dozen);
+   478→    if (this.recentDozens.length > 20) {
+   479→      this.recentDozens.shift();
+   480→    }
+   481→  }
+   482→
+   483→  /** Calculate Shannon entropy of recent dozen distribution */
+   484→  computeEntropy(): number {
+   485→    if (this.recentDozens.length < 3) return 1.585; // max entropy for 3 outcomes = log2(3)
+   486→
+   487→    const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+   488→    for (const d of this.recentDozens) {
+   489→      counts[d] = (counts[d] || 0) + 1;
+   490→    }
+   491→
+   492→    const total = this.recentDozens.length;
+   493→    let entropy = 0;
+   494→    for (const d of [1, 2, 3]) {
+   495→      if (counts[d] > 0) {
+   496→        const p = counts[d] / total;
+   497→        entropy -= p * Math.log2(p);
+   498→      }
+   499→    }
+   500→
+   501→    this.entropyHistory.push(entropy);
+   502→    if (this.entropyHistory.length > this.maxHistory) {
+   503→      this.entropyHistory.shift();
+   504→    }
+   505→
+   506→    return entropy;
+   507→  }
+   508→
+   509→  /** Get entropy trend: increasing = more random, decreasing = pattern forming */
+   510→  getEntropyTrend(): 'increasing' | 'decreasing' | 'stable' {
+   511→    if (this.entropyHistory.length < 5) return 'stable';
+   512→    const recent = this.entropyHistory.slice(-5);
+   513→    const older = this.entropyHistory.slice(-10, -5);
+   514→    if (older.length === 0) return 'stable';
+   515→
+   516→    const recentAvg = recent.reduce((a, b) => a + b, 0) / recent.length;
+   517→    const olderAvg = older.reduce((a, b) => a + b, 0) / older.length;
+   518→    const diff = recentAvg - olderAvg;
+   519→
+   520→    if (diff > 0.1) return 'increasing';
+   521→    if (diff < -0.1) return 'decreasing';
+   522→    return 'stable';
+   523→  }
+   524→
+   525→  /** Get noise level based on entropy */
+   526→  getNoiseLevel(): 'low' | 'medium' | 'high' {
+   527→    const entropy = this.computeEntropy();
+   528→    const maxEntropy = Math.log2(3); // ~1.585
+   529→    const ratio = entropy / maxEntropy;
+   530→
+   531→    if (ratio < 0.7) return 'low'; // strong pattern
+   532→    if (ratio < 0.9) return 'medium';
+   533→    return 'high'; // noise
+   534→  }
+   535→
+   536→  /** Modulate confidence based on entropy — reduce confidence in high entropy */
+   537→  modulateConfidence(baseConfidence: number): number {
+   538→    const entropy = this.computeEntropy();
+   539→    const maxEntropy = Math.log2(3);
+   540→    // Low entropy → keep confidence, high entropy → reduce
+   541→    const modulationFactor = 1 - (entropy / maxEntropy) * 0.4;
+   542→    return baseConfidence * modulationFactor;
+   543→  }
+   544→
+   545→  /** Get current entropy state */
+   546→  getState(): EntropyState {
+   547→    const entropy = this.computeEntropy();
+   548→    const historyAvg = this.entropyHistory.length > 0
+   549→      ? this.entropyHistory.reduce((a, b) => a + b, 0) / this.entropyHistory.length
+   550→      : entropy;
+   551→
+   552→    return {
+   553→      recentEntropy: entropy,
+   554→      averageEntropy: historyAvg,
+   555→      entropyTrend: this.getEntropyTrend(),
+   556→      noiseLevel: this.getNoiseLevel(),
+   557→    };
+   558→  }
+   559→
+   560→  /** Restore state */
+   561→  restore(recentDozens: number[], entropyHistory: number[]): void {
+   562→    this.recentDozens = [...recentDozens];
+   563→    this.entropyHistory = [...entropyHistory];
+   564→  }
+   565→
+   566→  getRecentDozens(): number[] { return [...this.recentDozens]; }
+   567→  getEntropyHistory(): number[] { return [...this.entropyHistory]; }
+   568→}
+   569→
+   570→// =============================================================================
+   571→// OscillationDetector — Detect AB, ABA, ABAB alternating patterns
+   572→// =============================================================================
+   573→
+   574→class OscillationDetector {
+   575→  private recentDozens: number[] = [];
+   576→  private readonly maxHistory = 10;
+   577→
+   578→  /** Add a dozen and check for oscillation patterns */
+   579→  update(dozen: Dozen): void {
+   580→    if (dozen === 0) return;
+   581→    this.recentDozens.push(dozen);
+   582→    if (this.recentDozens.length > this.maxHistory) {
+   583→      this.recentDozens.shift();
+   584→    }
+   585→  }
+   586→
+   587→  /** Detect oscillation patterns and return prediction */
+   588→  detect(): OscillationState {
+   589→    if (this.recentDozens.length < 4) {
+   590→      return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   591→    }
+   592→
+   593→    const last = this.recentDozens;
+   594→
+   595→    // Check AB pattern: D1, D2, D1, D2
+   596→    const abResult = this.checkAB(last);
+   597→    if (abResult.detected) return abResult;
+   598→
+   599→    // Check ABA pattern: D1, D2, D1
+   600→    const abaResult = this.checkABA(last);
+   601→    if (abaResult.detected) return abaResult;
+   602→
+   603→    // Check ABAB pattern: D1, D2, D1, D2
+   604→    const ababResult = this.checkABAB(last);
+   605→    if (ababResult.detected) return ababResult;
+   606→
+   607→    return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   608→  }
+   609→
+   610→  private checkAB(dozens: number[]): OscillationState {
+   611→    // Look for alternating pattern: A, B, A, B where A ≠ B
+   612→    let cycleCount = 0;
+   613→    const len = dozens.length;
+   614→
+   615→    if (len < 4) return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   616→
+   617→    // Start from the end and count AB cycles
+   618→    const a = dozens[len - 2];
+   619→    const b = dozens[len - 1];
+   620→    if (a === b) return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   621→
+   622→    // Count how many AB cycles we can find going backwards
+   623→    for (let i = len - 2; i >= 1; i -= 2) {
+   624→      if (dozens[i] === a && dozens[i + 1] === b) {
+   625→        cycleCount++;
+   626→      } else if (dozens[i] === b && dozens[i - 1] === a) {
+   627→        cycleCount++;
+   628→      } else {
+   629→        break;
+   630→      }
+   631→    }
+   632→
+   633→    if (cycleCount >= 3) {
+   634→      // Predict the oscillation continues: next should be 'a'
+   635→      const confidence = Math.min(0.85, 0.5 + cycleCount * 0.08);
+   636→      return {
+   637→        detected: true,
+   638→        pattern: 'AB',
+   639→        dozens: [a, b],
+   640→        length: cycleCount,
+   641→        confidence,
+   642→      };
+   643→    }
+   644→
+   645→    return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   646→  }
+   647→
+   648→  private checkABA(dozens: number[]): OscillationState {
+   649→    const len = dozens.length;
+   650→    if (len < 3) return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   651→
+   652→    // Check if last 3 are A, B, A pattern
+   653→    const d0 = dozens[len - 3];
+   654→    const d1 = dozens[len - 2];
+   655→    const d2 = dozens[len - 1];
+   656→
+   657→    if (d0 === d2 && d0 !== d1) {
+   658→      // ABA detected — predict B next (continuing oscillation)
+   659→      return {
+   660→        detected: true,
+   661→        pattern: 'ABA',
+   662→        dozens: [d0, d1],
+   663→        length: 1,
+   664→        confidence: 0.55,
+   665→      };
+   666→    }
+   667→
+   668→    return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   669→  }
+   670→
+   671→  private checkABAB(dozens: number[]): OscillationState {
+   672→    const len = dozens.length;
+   673→    if (len < 4) return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   674→
+   675→    // Check if last 4 are A, B, A, B pattern
+   676→    const d0 = dozens[len - 4];
+   677→    const d1 = dozens[len - 3];
+   678→    const d2 = dozens[len - 2];
+   679→    const d3 = dozens[len - 1];
+   680→
+   681→    if (d0 === d2 && d1 === d3 && d0 !== d1) {
+   682→      // ABAB detected — predict A next
+   683→      return {
+   684→        detected: true,
+   685→        pattern: 'ABAB',
+   686→        dozens: [d0, d1],
+   687→        length: 2,
+   688→        confidence: 0.65,
+   689→      };
+   690→    }
+   691→
+   692→    return { detected: false, pattern: 'none', dozens: [], length: 0, confidence: 0 };
+   693→  }
+   694→
+   695→  /** Get prediction from oscillation — returns the two dozens in the oscillation */
+   696→  predict(): Prediction | null {
+   697→    const state = this.detect();
+   698→    if (!state.detected) return null;
+   699→
+   700→    return {
+   701→      dozens: state.dozens,
+   702→      label: formatPrediction(state.dozens),
+   703→      patternType: 'oscillation' as PatternType,
+   704→      confidence: state.confidence,
+   705→      source: `Oscillation(${state.pattern}, ${state.length} cycles)`,
+   706→    };
+   707→  }
+   708→
+   709→  getRecentDozens(): number[] { return [...this.recentDozens]; }
+   710→
+   711→  restore(dozens: number[]): void {
+   712→    this.recentDozens = [...dozens];
+   713→  }
+   714→}
+   715→
+   716→// =============================================================================
+   717→// ChiSquareAnalyzer — Chi-Square Goodness of Fit Test
+   718→// =============================================================================
+   719→
+   720→class ChiSquareAnalyzer {
+   721→  private observed: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+   722→  private totalObservations = 0;
+   723→
+   724→  /** Add a dozen observation */
+   725→  update(dozen: Dozen): void {
+   726→    if (dozen === 0) return;
+   727→    this.observed[dozen]++;
+   728→    this.totalObservations++;
+   729→  }
+   730→
+   731→  /** Compute chi-square statistic */
+   732→  compute(): ChiSquareState {
+   733→    if (this.totalObservations < CHI_SQUARE_MIN_OBS) {
+   734→      return { statistic: 0, pValue: 1, isSignificant: false, deviationDozen: null };
+   735→    }
+   736→
+   737→    const expected = this.totalObservations / 3;
+   738→    let chi2 = 0;
+   739→
+   740→    for (const d of [1, 2, 3]) {
+   741→      const diff = this.observed[d] - expected;
+   742→      chi2 += (diff * diff) / expected;
+   743→    }
+   744→
+   745→    // For 2 degrees of freedom, p < 0.05 critical value is ~5.991
+   746→    const pValue = this.approximatePValue(chi2, 2);
+   747→    const isSignificant = chi2 > 5.991;
+   748→
+   749→    // Find which dozen deviates the most
+   750→    let deviationDozen: number | null = null;
+   751→    let maxDeviation = 0;
+   752→    for (const d of [1, 2, 3]) {
+   753→      const deviation = Math.abs(this.observed[d] - expected) / expected;
+   754→      if (deviation > maxDeviation) {
+   755→        maxDeviation = deviation;
+   756→        deviationDozen = d;
+   757→      }
+   758→    }
+   759→
+   760→    return { statistic: chi2, pValue, isSignificant, deviationDozen };
+   761→  }
+   762→
+   763→  /** Approximate p-value for chi-square distribution using Wilson-Hilferty */
+   764→  private approximatePValue(chi2: number, df: number): number {
+   765→    if (df <= 0) return 1;
+   766→    const x = Math.pow(chi2 / df, 1 / 3);
+   767→    const mean = 1 - 2 / (9 * df);
+   768→    const variance = 2 / (9 * df);
+   769→    const z = (x - mean) / Math.sqrt(variance);
+   770→
+   771→    // Standard normal CDF approximation
+   772→    const p = 0.5 * (1 + this.erf(z / Math.sqrt(2)));
+   773→    return 1 - p;
+   774→  }
+   775→
+   776→  /** Error function approximation */
+   777→  private erf(x: number): number {
+   778→    const a1 = 0.254829592;
+   779→    const a2 = -0.284496736;
+   780→    const a3 = 1.421413741;
+   781→    const a4 = -1.453152027;
+   782→    const a5 = 1.061405429;
+   783→    const p = 0.3275911;
+   784→
+   785→    const sign = x >= 0 ? 1 : -1;
+   786→    x = Math.abs(x);
+   787→    const t = 1.0 / (1.0 + p * x);
+   788→    const y = 1.0 - (((((a5 * t + a4) * t) + a3) * t + a2) * t + a1) * t * Math.exp(-x * x);
+   789→    return sign * y;
+   790→  }
+   791→
+   792→  /** Get prediction boost based on chi-square deviation */
+   793→  predict(): { dozens: number[]; confidence: number } | null {
+   794→    const state = this.compute();
+   795→    if (!state.isSignificant || state.deviationDozen === null) return null;
+   796→
+   797→    // If deviation is significant, include the deviating dozen
+   798→    // and the second most frequent dozen
+   799→    const sorted = ([1, 2, 3] as number[]).sort(
+   800→      (a, b) => this.observed[b] - this.observed[a]
+   801→    );
+   802→    const topTwo = sorted.slice(0, 2);
+   803→    const confidence = Math.min(0.75, 0.5 + state.statistic * 0.02);
+   804→
+   805→    return { dozens: topTwo, confidence };
+   806→  }
+   807→
+   808→  /** Reset observations */
+   809→  reset(): void {
+   810→    this.observed = { 1: 0, 2: 0, 3: 0 };
+   811→    this.totalObservations = 0;
+   812→  }
+   813→
+   814→  serialize(): { observed: Record<number, number>; totalObservations: number } {
+   815→    return { observed: { ...this.observed }, totalObservations: this.totalObservations };
+   816→  }
+   817→
+   818→  restore(data: { observed: Record<number, number>; totalObservations: number }): void {
+   819→    this.observed = { ...data.observed };
+   820→    this.totalObservations = data.totalObservations;
+   821→  }
+   822→}
+   823→
+   824→// =============================================================================
+   825→// WindowedPerformanceTracker — Rolling window win rate tracking
+   826→// =============================================================================
+   827→
+   828→class WindowedPerformanceTracker {
+   829→  private results: boolean[] = []; // true = win, false = miss
+   830→
+   831→  /** Record a prediction result */
+   832→  record(win: boolean): void {
+   833→    this.results.push(win);
+   834→    // Keep max 50 results
+   835→    if (this.results.length > 50) this.results.shift();
+   836→  }
+   837→
+   838→  /** Get win rates in rolling windows */
+   839→  compute(): WindowedPerformance {
+   840→    const w5 = this.computeWindow(5);
+   841→    const w10 = this.computeWindow(10);
+   842→    const w20 = this.computeWindow(20);
+   843→
+   844→    let trend: 'improving' | 'declining' | 'stable' = 'stable';
+   845→    if (this.results.length >= 10) {
+   846→      if (w5 > w10 + 0.1) trend = 'improving';
+   847→      else if (w5 < w10 - 0.1) trend = 'declining';
+   848→    }
+   849→
+   850→    return { window5: w5, window10: w10, window20: w20, trend };
+   851→  }
+   852→
+   853→  private computeWindow(size: number): number {
+   854→    if (this.results.length === 0) return 0;
+   855→    const window = this.results.slice(-size);
+   856→    if (window.length === 0) return 0;
+   857→    return window.filter(Boolean).length / window.length;
+   858→  }
+   859→
+   860→  /** Get confidence threshold adjustment based on performance trend */
+   861→  getThresholdAdjustment(): number {
+   862→    const perf = this.compute();
+   863→    switch (perf.trend) {
+   864→      case 'improving': return -0.05; // allow lower threshold
+   865→      case 'declining': return 0.1; // require higher threshold
+   866→      case 'stable': return 0;
+   867→    }
+   868→  }
+   869→
+   870→  serialize(): boolean[] { return [...this.results]; }
+   871→  restore(results: boolean[]): void { this.results = [...results]; }
+   872→}
+   873→
+   874→// =============================================================================
+   875→// ConfidenceCalibrator — Track predicted confidence vs actual win rate
+   876→// =============================================================================
+   877→
+   878→class ConfidenceCalibrator {
+   879→  /** Confidence buckets: key = bucket index (50-60 → 5, 60-70 → 6, etc.) */
+   880→  private buckets: Map<number, { predicted: number[]; actual: boolean[] }> = new Map();
+   881→
+   882→  /** Record a prediction's confidence and outcome */
+   883→  record(confidence: number, win: boolean): void {
+   884→    const bucketIndex = Math.floor(confidence * 10) * CALIBRATION_BUCKET_SIZE;
+   885→    let bucket = this.buckets.get(bucketIndex);
+   886→    if (!bucket) {
+   887→      bucket = { predicted: [], actual: [] };
+   888→      this.buckets.set(bucketIndex, bucket);
+   889→    }
+   890→    bucket.predicted.push(confidence);
+   891→    bucket.actual.push(win);
+   892→    // Keep max 100 records per bucket
+   893→    if (bucket.predicted.length > 100) {
+   894→      bucket.predicted.shift();
+   895→      bucket.actual.shift();
+   896→    }
+   897→  }
+   898→
+   899→  /** Calibrate a confidence value using Platt scaling-like correction */
+   900→  calibrate(confidence: number): ConfidenceCalibration {
+   901→    const bucketIndex = Math.floor(confidence * 10) * CALIBRATION_BUCKET_SIZE;
+   902→    const bucket = this.buckets.get(bucketIndex);
+   903→
+   904→    let actualWinRate = confidence;
+   905→    let calibrationError = 0;
+   906→    let overConfident = false;
+   907→    let adjustedConfidence = confidence;
+   908→
+   909→    if (bucket && bucket.actual.length >= 5) {
+   910→      actualWinRate = bucket.actual.filter(Boolean).length / bucket.actual.length;
+   911→      calibrationError = confidence - actualWinRate;
+   912→      overConfident = calibrationError > 0.05;
+   913→
+   914→      // Apply Platt scaling-like correction
+   915→      if (overConfident) {
+   916→        // Scale down: move toward actual
+   917→        adjustedConfidence = confidence - calibrationError * 0.7;
+   918→      } else if (calibrationError < -0.05) {
+   919→        // Scale up: underconfident
+   920→        adjustedConfidence = confidence - calibrationError * 0.5;
+   921→      }
+   922→
+   923→      // Clamp
+   924→      adjustedConfidence = Math.max(0.1, Math.min(0.95, adjustedConfidence));
+   925→    }
+   926→
+   927→    return {
+   928→      predictedConfidence: confidence,
+   929→      actualWinRate,
+   930→      calibrationError,
+   931→      overConfident,
+   932→      adjustedConfidence,
+   933→    };
+   934→  }
+   935→
+   936→  /** Get overall calibration stats */
+   937→  getOverallStats(): { avgError: number; overConfidentBuckets: number; totalBuckets: number } {
+   938→    let totalError = 0;
+   939→    let overConfidentCount = 0;
+   940→    let bucketCount = 0;
+   941→
+   942→    this.buckets.forEach((bucket) => {
+   943→      if (bucket.actual.length >= 3) {
+   944→        const actualWinRate = bucket.actual.filter(Boolean).length / bucket.actual.length;
+   945→        const avgPredicted = bucket.predicted.reduce((a, b) => a + b, 0) / bucket.predicted.length;
+   946→        totalError += Math.abs(avgPredicted - actualWinRate);
+   947→        if (avgPredicted > actualWinRate + 0.05) overConfidentCount++;
+   948→        bucketCount++;
+   949→      }
+   950→    });
+   951→
+   952→    return {
+   953→      avgError: bucketCount > 0 ? totalError / bucketCount : 0,
+   954→      overConfidentBuckets: overConfidentCount,
+   955→      totalBuckets: bucketCount,
+   956→    };
+   957→  }
+   958→
+   959→  serialize(): Record<number, { predicted: number[]; actual: boolean[] }> {
+   960→    const result: Record<number, { predicted: number[]; actual: boolean[] }> = {};
+   961→    this.buckets.forEach((val, key) => {
+   962→      result[key] = { predicted: [...val.predicted], actual: [...val.actual] };
+   963→    });
+   964→    return result;
+   965→  }
+   966→
+   967→  restore(data: Record<number, { predicted: number[]; actual: boolean[] }>): void {
+   968→    this.buckets = new Map();
+   969→    for (const [key, val] of Object.entries(data)) {
+   970→      this.buckets.set(Number(key), { predicted: [...val.predicted], actual: [...val.actual] });
+   971→    }
+   972→  }
+   973→}
+   974→
+   975→// =============================================================================
+   976→// MetaLearner — Context-aware system selection optimizer
+   977→// =============================================================================
+   978→
+   979→class MetaLearner {
+   980→  /** Per-subsystem performance tracking */
+   981→  private subsystemPerformance: Map<string, { wins: number; total: number; emaWinRate: number }> = new Map();
+   982→  /** Per-context, per-subsystem performance */
+   983→  private contextPerformance: Map<string, Map<string, { wins: number; total: number }>> = new Map();
+   984→  /** Best performing subsystem overall */
+   985→  private bestSubsystem = 'combined';
+   986→  /** Number of adaptation cycles */
+   987→  private adaptationCount = 0;
+   988→
+   989→  /** Record a subsystem result under a specific context */
+   990→  record(
+   991→    subsystem: string,
+   992→    win: boolean,
+   993→    context: {
+   994→      patternType: PatternType;
+   995→      entropyLevel: 'low' | 'medium' | 'high';
+   996→      gapStatus: 'normal' | 'overdue' | 'critical';
+   997→      streakStatus: 'none' | 'hot' | 'cold';
+   998→    }
+   999→  ): void {
+  1000→    this.adaptationCount++;
+  1001→
+  1002→    // Update subsystem overall performance with EMA
+  1003→    let perf = this.subsystemPerformance.get(subsystem);
+  1004→    if (!perf) {
+  1005→      perf = { wins: 0, total: 0, emaWinRate: 0.5 };
+  1006→      this.subsystemPerformance.set(subsystem, perf);
+  1007→    }
+  1008→    perf.total++;
+  1009→    if (win) perf.wins++;
+  1010→    const actualRate = perf.wins / perf.total;
+  1011→    perf.emaWinRate = EMA_WIN_RATE_ALPHA * actualRate + (1 - EMA_WIN_RATE_ALPHA) * perf.emaWinRate;
+  1012→
+  1013→    // Update context-specific performance
+  1014→    const contextKey = `${context.patternType}:${context.entropyLevel}:${context.gapStatus}:${context.streakStatus}`;
+  1015→    let contextMap = this.contextPerformance.get(contextKey);
+  1016→    if (!contextMap) {
+  1017→      contextMap = new Map();
+  1018→      this.contextPerformance.set(contextKey, contextMap);
+  1019→    }
+  1020→    let contextPerf = contextMap.get(subsystem);
+  1021→    if (!contextPerf) {
+  1022→      contextPerf = { wins: 0, total: 0 };
+  1023→      contextMap.set(subsystem, contextPerf);
+  1024→    }
+  1025→    contextPerf.total++;
+  1026→    if (win) contextPerf.wins++;
+  1027→
+  1028→    // Update best subsystem
+  1029→    this.updateBestSubsystem();
+  1030→  }
+  1031→
+  1032→  private updateBestSubsystem(): void {
+  1033→    let bestRate = -1;
+  1034→    this.subsystemPerformance.forEach((perf, name) => {
+  1035→      if (perf.total >= 5 && perf.emaWinRate > bestRate) {
+  1036→        bestRate = perf.emaWinRate;
+  1037→        this.bestSubsystem = name;
+  1038→      }
+  1039→    });
+  1040→  }
+  1041→
+  1042→  /** Select the best subsystem for the given context */
+  1043→  select(
+  1044→    context: {
+  1045→      patternType: PatternType;
+  1046→      entropyLevel: 'low' | 'medium' | 'high';
+  1047→      gapStatus: 'normal' | 'overdue' | 'critical';
+  1048→      streakStatus: 'none' | 'hot' | 'cold';
+  1049→    },
+  1050→    availableSubsystems: string[]
+  1051→  ): string {
+  1052→    const contextKey = `${context.patternType}:${context.entropyLevel}:${context.gapStatus}:${context.streakStatus}`;
+  1053→    const contextMap = this.contextPerformance.get(contextKey);
+  1054→
+  1055→    if (contextMap) {
+  1056→      let bestName = '';
+  1057→      let bestRate = -1;
+  1058→      for (const name of availableSubsystems) {
+  1059→        const perf = contextMap.get(name);
+  1060→        if (perf && perf.total >= 3) {
+  1061→          const rate = perf.wins / perf.total;
+  1062→          if (rate > bestRate) {
+  1063→            bestRate = rate;
+  1064→            bestName = name;
+  1065→          }
+  1066→        }
+  1067→      }
+  1068→      if (bestName && bestRate > 0.5) return bestName;
+  1069→    }
+  1070→
+  1071→    // Fall back to global best
+  1072→    return this.bestSubsystem;
+  1073→  }
+  1074→
+  1075→  /** Get state for serialization */
+  1076→  getState(): MetaLearnerState {
+  1077→    const subsystemPerf: Record<string, { wins: number; total: number; emaWinRate: number }> = {};
+  1078→    this.subsystemPerformance.forEach((val, key) => {
+  1079→      subsystemPerf[key] = { ...val };
+  1080→    });
+  1081→
+  1082→    const contextPerf: Record<string, Record<string, { wins: number; total: number }>> = {};
+  1083→    this.contextPerformance.forEach((innerMap, contextKey) => {
+  1084→      const inner: Record<string, { wins: number; total: number }> = {};
+  1085→      innerMap.forEach((val, sysKey) => {
+  1086→        inner[sysKey] = { ...val };
+  1087→      });
+  1088→      contextPerf[contextKey] = inner;
+  1089→    });
+  1090→
+  1091→    return {
+  1092→      subsystemPerformance: subsystemPerf,
+  1093→      contextPerformance: contextPerf,
+  1094→      bestSubsystem: this.bestSubsystem,
+  1095→      adaptationCount: this.adaptationCount,
+  1096→    };
+  1097→  }
+  1098→
+  1099→  /** Restore from state */
+  1100→  restore(state: MetaLearnerState): void {
+  1101→    this.subsystemPerformance = new Map();
+  1102→    for (const [key, val] of Object.entries(state.subsystemPerformance)) {
+  1103→      this.subsystemPerformance.set(key, { ...val });
+  1104→    }
+  1105→
+  1106→    this.contextPerformance = new Map();
+  1107→    for (const [contextKey, inner] of Object.entries(state.contextPerformance)) {
+  1108→      const innerMap = new Map<string, { wins: number; total: number }>();
+  1109→      for (const [sysKey, val] of Object.entries(inner)) {
+  1110→        innerMap.set(sysKey, { ...val });
+  1111→      }
+  1112→      this.contextPerformance.set(contextKey, innerMap);
+  1113→    }
+  1114→
+  1115→    this.bestSubsystem = state.bestSubsystem;
+  1116→    this.adaptationCount = state.adaptationCount;
+  1117→  }
+  1118→}
+  1119→
+  1120→// =============================================================================
+  1121→// AnomalyDetector — Statistical anomaly detection for performance
+  1122→// =============================================================================
+  1123→
+  1124→class AnomalyDetector {
+  1125→  private winRateHistory: number[] = [];
+  1126→  private runningMean = 0;
+  1127→  private runningStd = 0;
+  1128→  private isInAnomalyState = false;
+  1129→  private anomalyRecoveryCounter = 0;
+  1130→  private readonly maxHistory = 100;
+  1131→
+  1132→  /** Record a win rate observation */
+  1133→  record(winRate: number): void {
+  1134→    this.winRateHistory.push(winRate);
+  1135→    if (this.winRateHistory.length > this.maxHistory) {
+  1136→      this.winRateHistory.shift();
+  1137→    }
+  1138→
+  1139→    // Update running statistics
+  1140→    this.updateStats();
+  1141→    this.checkAnomaly(winRate);
+  1142→  }
+  1143→
+  1144→  private updateStats(): void {
+  1145→    if (this.winRateHistory.length < 5) return;
+  1146→    const n = this.winRateHistory.length;
+  1147→    this.runningMean = this.winRateHistory.reduce((a, b) => a + b, 0) / n;
+  1148→    const variance = this.winRateHistory.reduce((a, b) => a + Math.pow(b - this.runningMean, 2), 0) / n;
+  1149→    this.runningStd = Math.sqrt(variance);
+  1150→  }
+  1151→
+  1152→  private checkAnomaly(currentWinRate: number): void {
+  1153→    if (this.winRateHistory.length < 10 || this.runningStd === 0) return;
+  1154→
+  1155→    const lowerBound = this.runningMean - ANOMALY_STD_THRESHOLD * this.runningStd;
+  1156→
+  1157→    if (currentWinRate < lowerBound) {
+  1158→      this.isInAnomalyState = true;
+  1159→      this.anomalyRecoveryCounter = 0;
+  1160→    } else if (this.isInAnomalyState) {
+  1161→      this.anomalyRecoveryCounter++;
+  1162→      // Gradually recover after 5+ observations above mean
+  1163→      if (this.anomalyRecoveryCounter >= 5 && currentWinRate >= this.runningMean) {
+  1164→        this.isInAnomalyState = false;
+  1165→        this.anomalyRecoveryCounter = 0;
+  1166→      }
+  1167→    }
+  1168→  }
+  1169→
+  1170→  /** Check if currently in anomaly state */
+  1171→  isAnomaly(): boolean {
+  1172→    return this.isInAnomalyState;
+  1173→  }
+  1174→
+  1175→  /** Get confidence threshold multiplier — higher in anomaly state */
+  1176→  getConfidenceMultiplier(): number {
+  1177→    return this.isInAnomalyState ? 1.2 : 1.0; // 20% higher threshold in anomaly
+  1178→  }
+  1179→
+  1180→  /** Get anomaly info */
+  1181→  getInfo(): { isAnomaly: boolean; mean: number; std: number; recoveryProgress: number } {
+  1182→    return {
+  1183→      isAnomaly: this.isInAnomalyState,
+  1184→      mean: this.runningMean,
+  1185→      std: this.runningStd,
+  1186→      recoveryProgress: this.isInAnomalyState ? this.anomalyRecoveryCounter / 5 : 1,
+  1187→    };
+  1188→  }
+  1189→
+  1190→  serialize(): { history: number[]; isAnomaly: boolean; recoveryCounter: number } {
+  1191→    return {
+  1192→      history: [...this.winRateHistory],
+  1193→      isAnomaly: this.isInAnomalyState,
+  1194→      recoveryCounter: this.anomalyRecoveryCounter,
+  1195→    };
+  1196→  }
+  1197→
+  1198→  restore(data: { history: number[]; isAnomaly: boolean; recoveryCounter: number }): void {
+  1199→    this.winRateHistory = [...data.history];
+  1200→    this.isInAnomalyState = data.isAnomaly;
+  1201→    this.anomalyRecoveryCounter = data.recoveryCounter;
+  1202→    this.updateStats();
+  1203→  }
+  1204→}
+  1205→
+  1206→// =============================================================================
+  1207→// NoiseReductionFilter — Smooth noisy signals before combining
+  1208→// =============================================================================
+  1209→
+  1210→class NoiseReductionFilter {
+  1211→  private recentConfidences: Map<string, number[]> = new Map();
+  1212→  private lastFilteredConfidence: Map<string, number> = new Map();
+  1213→  private subsystemRecentAccuracy: Map<string, { wins: number; total: number }> = new Map();
+  1214→  private readonly maxHistory = 10;
+  1215→
+  1216→  /** Record a subsystem's confidence and outcome */
+  1217→  record(subsystem: string, confidence: number, win: boolean): void {
+  1218→    // Track confidence history
+  1219→    let history = this.recentConfidences.get(subsystem);
+  1220→    if (!history) {
+  1221→      history = [];
+  1222→      this.recentConfidences.set(subsystem, history);
+  1223→    }
+  1224→    history.push(confidence);
+  1225→    if (history.length > this.maxHistory) history.shift();
+  1226→
+  1227→    // Track accuracy
+  1228→    let accuracy = this.subsystemRecentAccuracy.get(subsystem);
+  1229→    if (!accuracy) {
+  1230→      accuracy = { wins: 0, total: 0 };
+  1231→      this.subsystemRecentAccuracy.set(subsystem, accuracy);
+  1232→    }
+  1233→    accuracy.total++;
+  1234→    if (win) accuracy.wins++;
+  1235→    // Keep only recent 20
+  1236→    if (accuracy.total > 20) {
+  1237→      accuracy.total = 20;
+  1238→      accuracy.wins = Math.round(accuracy.wins * 0.95);
+  1239→    }
+  1240→  }
+  1241→
+  1242→  /** Filter a confidence value using median filter + smoothing */
+  1243→  filter(subsystem: string, rawConfidence: number): number {
+  1244→    // Reject if subsystem has < 30% recent accuracy
+  1245→    const accuracy = this.subsystemRecentAccuracy.get(subsystem);
+  1246→    if (accuracy && accuracy.total >= 5) {
+  1247→      const recentRate = accuracy.wins / accuracy.total;
+  1248→      if (recentRate < NOISE_FILTER_MIN_ACCURACY) {
+  1249→        return 0; // Reject this subsystem's contribution
+  1250→      }
+  1251→    }
+  1252→
+  1253→    // Median filter on recent confidence values
+  1254→    const history = this.recentConfidences.get(subsystem) || [];
+  1255→    const allValues = [...history, rawConfidence];
+  1256→    const median = this.median(allValues);
+  1257→
+  1258→    // Smooth confidence transitions (max change 0.1 per spin)
+  1259→    const lastConf = this.lastFilteredConfidence.get(subsystem) ?? median;
+  1260→    let delta = median - lastConf;
+  1261→    if (Math.abs(delta) > MAX_CONFIDENCE_DELTA) {
+  1262→      delta = Math.sign(delta) * MAX_CONFIDENCE_DELTA;
+  1263→    }
+  1264→    const filtered = lastConf + delta;
+  1265→    this.lastFilteredConfidence.set(subsystem, filtered);
+  1266→
+  1267→    return Math.max(0, Math.min(1, filtered));
+  1268→  }
+  1269→
+  1270→  /** Compute median of a number array */
+  1271→  private median(arr: number[]): number {
+  1272→    if (arr.length === 0) return 0;
+  1273→    const sorted = [...arr].sort((a, b) => a - b);
+  1274→    const mid = Math.floor(sorted.length / 2);
+  1275→    return sorted.length % 2 !== 0 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  1276→  }
+  1277→
+  1278→  /** Check if a subsystem is reliable enough to include */
+  1279→  isReliable(subsystem: string): boolean {
+  1280→    const accuracy = this.subsystemRecentAccuracy.get(subsystem);
+  1281→    if (!accuracy || accuracy.total < 3) return true; // give benefit of doubt
+  1282→    return (accuracy.wins / accuracy.total) >= NOISE_FILTER_MIN_ACCURACY;
+  1283→  }
+  1284→
+  1285→  serialize(): {
+  1286→    confidences: Record<string, number[]>;
+  1287→    lastFiltered: Record<string, number>;
+  1288→    accuracy: Record<string, { wins: number; total: number }>;
+  1289→  } {
+  1290→    const confidences: Record<string, number[]> = {};
+  1291→    this.recentConfidences.forEach((val, key) => { confidences[key] = [...val]; });
+  1292→
+  1293→    const lastFiltered: Record<string, number> = {};
+  1294→    this.lastFilteredConfidence.forEach((val, key) => { lastFiltered[key] = val; });
+  1295→
+  1296→    const accuracy: Record<string, { wins: number; total: number }> = {};
+  1297→    this.subsystemRecentAccuracy.forEach((val, key) => { accuracy[key] = { ...val }; });
+  1298→
+  1299→    return { confidences, lastFiltered, accuracy };
+  1300→  }
+  1301→
+  1302→  restore(data: {
+  1303→    confidences: Record<string, number[]>;
+  1304→    lastFiltered: Record<string, number>;
+  1305→    accuracy: Record<string, { wins: number; total: number }>;
+  1306→  }): void {
+  1307→    this.recentConfidences = new Map();
+  1308→    for (const [key, val] of Object.entries(data.confidences)) {
+  1309→      this.recentConfidences.set(key, [...val]);
+  1310→    }
+  1311→    this.lastFilteredConfidence = new Map();
+  1312→    for (const [key, val] of Object.entries(data.lastFiltered)) {
+  1313→      this.lastFilteredConfidence.set(key, val);
+  1314→    }
+  1315→    this.subsystemRecentAccuracy = new Map();
+  1316→    for (const [key, val] of Object.entries(data.accuracy)) {
+  1317→      this.subsystemRecentAccuracy.set(key, { ...val });
+  1318→    }
+  1319→  }
+  1320→}
+  1321→
+  1322→// =============================================================================
+  1323→// MAIN ENGINE — RouletteEngine v4.0
+  1324→// =============================================================================
+  1325→
+  1326→export class RouletteEngine {
+  1327→  // ---- Spin history ----
+  1328→  private spins: SpinRecord[] = [];
+  1329→  private predictionHistory: HistoryEntry[] = [];
+  1330→  private uniqueIdCounter = 0;
+  1331→
+  1332→  // ---- Existing combov4 subsystems ----
+  1333→  private patternLearner = new PatternLearner();
+  1334→  private gapAnalyzer = new GapAnalyzer();
+  1335→
+  1336→  // Markov chain: 1st order
+  1337→  private markov1: Map<string, MarkovNode> = new Map();
+  1338→  // Markov chain: 2nd order
+  1339→  private markov2: Map<string, MarkovNode> = new Map();
+  1340→
+  1341→  // ---- Dynamic system weighting ----
+  1342→  private systemWeights: Record<string, { recentWins: number; recentTotal: number; overallWins: number; overallTotal: number }> = {
+  1343→    beem: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1344→    twoDozen: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1345→    sameDozen: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1346→    deep4: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1347→    markov: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1348→    gap: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1349→    recovery: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1350→  };
+  1351→  private readonly recentWindowSize = 20;
+  1352→
+  1353→  // ---- Recovery mode tracking ----
+  1354→  private consecutiveMisses = 0;
+  1355→  private isRecoveryMode = false;
+  1356→
+  1357→  // ---- Same-dozen streak ----
+  1358→  private sameDozenStreakCount = 0;
+  1359→  private sameDozenStreakDozen: Dozen = 0;
+  1360→
+  1361→  // ---- Recurring miss dozen ----
+  1362→  private recurringMissDozen: Map<number, number> = new Map(); // dozen → count
+  1363→
+  1364→  // ---- Recent frequency tracking ----
+  1365→  private recentDozens: number[] = [];
+  1366→
+  1367→  // ---- Anti-consecutive-miss ----
+  1368→  private lastMissedDozens: number[] = [];
+  1369→
+  1370→  // ---- Strong Consecutive Miss Recovery (v4.1) ----
+  1371→  private lastLostPredictionDozens: number[][] = []; // Track last N failed prediction pairs
+  1372→  private hotDozenTracker: number[] = []; // Recent actual dozens for hot detection
+  1373→
+  1374→  // ---- New v4.0 subsystems ----
+  1375→  private bayesianEngine = new BayesianEngine();
+  1376→  private entropyAnalyzer = new EntropyAnalyzer();
+  1377→  private oscillationDetector = new OscillationDetector();
+  1378→  private chiSquareAnalyzer = new ChiSquareAnalyzer();
+  1379→  private windowedPerformance = new WindowedPerformanceTracker();
+  1380→  private confidenceCalibrator = new ConfidenceCalibrator();
+  1381→  private metaLearner = new MetaLearner();
+  1382→  private anomalyDetector = new AnomalyDetector();
+  1383→  private noiseFilter = new NoiseReductionFilter();
+  1384→
+  1385→  // ---- Last prediction (for evaluation) ----
+  1386→  private lastPrediction: SystemPrediction | null = null;
+  1387→  private lastPredictedDozens: number[] = [];
+  1388→
+  1389→  // ---- Overall stats ----
+  1390→  private totalWins = 0;
+  1391→  private totalLosses = 0;
+  1392→  private totalScore = 0;
+  1393→
+  1394→  // ===========================================================================
+  1395→  // PUBLIC API
+  1396→  // ===========================================================================
+  1397→
+  1398→  /** Add a spin and get next prediction */
+  1399→  addSpin(number: number): {
+  1400→    prediction: SystemPrediction | null;
+  1401→    previousResult: { isWin: boolean; explanation: string } | null;
+  1402→    stats: {
+  1403→      totalSpins: number;
+  1404→      wins: number;
+  1405→      losses: number;
+  1406→      score: number;
+  1407→      winRate: number;
+  1408→    };
+  1409→  } {
+  1410→    const dozen = getDozen(number) as Dozen;
+  1411→
+  1412→    // ---- Evaluate previous prediction ----
+  1413→    let previousResult: { isWin: boolean; explanation: string } | null = null;
+  1414→
+  1415→    if (this.lastPrediction && this.lastPredictedDozens.length > 0) {
+  1416→      const isWin = dozen !== 0 && this.lastPredictedDozens.includes(dozen);
+  1417→      previousResult = {
+  1418→        isWin,
+  1419→        explanation: isWin
+  1420→          ? `✓ ${number} (D${dozen}) matched prediction ${formatPrediction(this.lastPredictedDozens)}`
+  1421→          : `✗ ${number} (D${dozen}) missed prediction ${formatPrediction(this.lastPredictedDozens)}`,
+  1422→      };
+  1423→
+  1424→      // Update tracking
+  1425→      if (isWin) {
+  1426→        this.totalWins++;
+  1427→        this.totalScore++;
+  1428→        // v4.1: Reset consecutive misses fully on a WIN
+  1429→        // Previous gradual recovery caused oscillation: miss-miss-win-miss-miss
+  1430→        // Now: one WIN = full reset to 0, exit recovery mode immediately
+  1431→        this.consecutiveMisses = 0;
+  1432→        this.isRecoveryMode = false;
+  1433→        // Clear recurring miss tracking on win — fresh start
+  1434→        this.recurringMissDozen.clear();
+  1435→        this.lastLostPredictionDozens = [];
+  1436→      } else {
+  1437→        this.totalLosses++;
+  1438→        this.totalScore--;
+  1439→        this.consecutiveMisses++;
+  1440→        if (this.consecutiveMisses >= RECOVERY_MISS_THRESHOLD) {
+  1441→          this.isRecoveryMode = true;
+  1442→        }
+  1443→        // Track recurring miss dozen
+  1444→        if (dozen !== 0) {
+  1445→          this.recurringMissDozen.set(dozen, (this.recurringMissDozen.get(dozen) || 0) + 1);
+  1446→          this.lastMissedDozens.push(dozen);
+  1447→          if (this.lastMissedDozens.length > 10) this.lastMissedDozens.shift();
+  1448→        }
+  1449→        // Track failed prediction pairs for anti-repetition
+  1450→        this.lastLostPredictionDozens.push([...this.lastPredictedDozens].sort((a, b) => a - b));
+  1451→        if (this.lastLostPredictionDozens.length > 5) this.lastLostPredictionDozens.shift();
+  1452→      }
+  1453→
+  1454→      // Update system weights
+  1455→      this.updateSystemWeights(isWin);
+  1456→
+  1457→      // Update pattern learner
+  1458→      this.updatePatternLearner(dozen, isWin);
+  1459→
+  1460→      // Update windowed performance
+  1461→      this.windowedPerformance.record(isWin);
+  1462→
+  1463→      // Update confidence calibrator
+  1464→      if (this.lastPrediction.combined.confidence > 0) {
+  1465→        this.confidenceCalibrator.record(this.lastPrediction.combined.confidence, isWin);
+  1466→      }
+  1467→
+  1468→      // Update anomaly detector
+  1469→      const recentWinRate = this.windowedPerformance.compute().window10;
+  1470→      this.anomalyDetector.record(recentWinRate);
+  1471→
+  1472→      // Update meta-learner
+  1473→      this.updateMetaLearner(isWin);
+  1474→
+  1475→      // Update noise filter for each subsystem
+  1476→      this.updateNoiseFilter(isWin);
+  1477→    }
+  1478→
+  1479→    // ---- Record the spin ----
+  1480→    const spinRecord: SpinRecord = {
+  1481→      number,
+  1482→      dozen,
+  1483→      timestamp: Date.now(),
+  1484→    };
+  1485→    this.spins.push(spinRecord);
+  1486→
+  1487→    // Update all subsystems with the new spin
+  1488→    this.gapAnalyzer.update(dozen);
+  1489→    this.bayesianEngine.updatePrior(dozen, this.getPatternKey());
+  1490→    this.entropyAnalyzer.update(dozen);
+  1491→    this.oscillationDetector.update(dozen);
+  1492→    this.chiSquareAnalyzer.update(dozen);
+  1493→    this.updateMarkovChains(dozen);
+  1494→    this.updateSameDozenStreak(dozen);
+  1495→    this.recentDozens.push(dozen);
+  1496→    if (this.recentDozens.length > 30) this.recentDozens.shift();
+  1497→
+  1498→    // Track hot dozen (which dozen appears most in recent spins)
+  1499→    if (dozen > 0) {
+  1500→      this.hotDozenTracker.push(dozen);
+  1501→      if (this.hotDozenTracker.length > HOT_DOZEN_WINDOW) this.hotDozenTracker.shift();
+  1502→    }
+  1503→
+  1504→    // ---- AdaptiveLearner: Online Learning ----
+  1505→    // Feed the outcome to the adaptive learner so it can learn from every spin.
+  1506→    // CRITICAL FIX: The learner should learn from ITS OWN suggestion (what it chose
+  1507→    // via scoreDozens), not from the engine's raw prediction. This way:
+  1508→    // - If the learner's suggestion was correct → reward (it helped)
+  1509→    // - If the learner's suggestion was wrong → penalty (it needs to improve)
+  1510→    // - If the learner agreed with the engine → same outcome for both
+  1511→    if (this.lastPrediction && this.lastPredictedDozens.length > 0 && this.spins.length >= 3 && this.adaptiveLearningEnabled) {
+  1512→      const adaptiveContext = AdaptiveLearner.buildContext(
+  1513→        this.recentDozens,
+  1514→        this.sameDozenStreakCount,
+  1515→        this.sameDozenStreakDozen,
+  1516→        this.gapAnalyzer.getGap(1),
+  1517→        this.gapAnalyzer.getGap(2),
+  1518→        this.gapAnalyzer.getGap(3),
+  1519→        number,
+  1520→        this.consecutiveMisses,
+  1521→      );
+  1522→      // Use the learner's OWN chosen dozens for learning (not engine's raw prediction)
+  1523→      const learnerChosenDozens = this.adaptiveLearner.getLastChosenDozens();
+  1524→      const dozensForLearning = learnerChosenDozens.length > 0
+  1525→        ? learnerChosenDozens
+  1526→        : this.lastPredictedDozens; // fallback if learner hasn't scored yet
+  1527→      this.adaptiveLearner.learnFromOutcome(
+  1528→        dozen,
+  1529→        dozensForLearning,
+  1530→        adaptiveContext,
+  1531→        this.lastLearningAdjustment?.explorationUsed ?? false,
+  1532→      );
+  1533→    }
+  1534→
+  1535→    // ---- Generate next prediction ----
+  1536→    const prediction = this.generatePrediction();
+  1537→
+  1538→    // Record the prediction for next evaluation
+  1539→    this.lastPrediction = prediction;
+  1540→    this.lastPredictedDozens = prediction ? prediction.combined.dozens : [];
+  1541→
+  1542→    // ---- Create history entry ----
+  1543→    if (previousResult) {
+  1544→      this.predictionHistory.push({
+  1545→        uniqueId: ++this.uniqueIdCounter,
+  1546→        result: previousResult.isWin ? 'WIN' : 'MISS',
+  1547→        triggerNumber: number,
+  1548→        totalNumber: this.spins.length,
+  1549→        isWin: previousResult.isWin,
+  1550→        explanation: previousResult.explanation,
+  1551→        system1Result: this.lastPrediction ? this.lastPrediction.system1.label : 'N/A',
+  1552→        system2Result: this.lastPrediction ? this.lastPrediction.system2.label : 'N/A',
+  1553→        system3Result: this.lastPrediction ? this.lastPrediction.system3.label : 'N/A',
+  1554→        combinedResult: prediction ? prediction.combined.label : 'wait',
+  1555→        patternType: prediction ? prediction.patternType : 'wait',
+  1556→      });
+  1557→    }
+  1558→
+  1559→    const totalPredictions = this.totalWins + this.totalLosses;
+  1560→    return {
+  1561→      prediction,
+  1562→      previousResult,
+  1563→      stats: {
+  1564→        totalSpins: this.spins.length,
+  1565→        wins: this.totalWins,
+  1566→        losses: this.totalLosses,
+  1567→        score: this.totalScore,
+  1568→        winRate: totalPredictions > 0 ? this.totalWins / totalPredictions : 0,
+  1569→      },
+  1570→    };
+  1571→  }
+  1572→
+  1573→  /** Undo the last spin */
+  1574→  undo(): void {
+  1575→    if (this.spins.length === 0) return;
+  1576→    this.spins.pop();
+  1577→    if (this.predictionHistory.length > 0) {
+  1578→      this.predictionHistory.pop();
+  1579→    }
+  1580→    // Note: full undo of all subsystems is complex; in practice
+  1581→    // we'd snapshot state. For simplicity, we mark that undo occurred.
+  1582→  }
+  1583→
+  1584→  /** Clear all state */
+  1585→  clear(): void {
+  1586→    this.spins = [];
+  1587→    this.predictionHistory = [];
+  1588→    this.uniqueIdCounter = 0;
+  1589→    this.patternLearner = new PatternLearner();
+  1590→    this.gapAnalyzer = new GapAnalyzer();
+  1591→    this.markov1.clear();
+  1592→    this.markov2.clear();
+  1593→    this.bayesianEngine = new BayesianEngine();
+  1594→    this.entropyAnalyzer = new EntropyAnalyzer();
+  1595→    this.oscillationDetector = new OscillationDetector();
+  1596→    this.chiSquareAnalyzer.reset();
+  1597→    this.windowedPerformance = new WindowedPerformanceTracker();
+  1598→    this.confidenceCalibrator = new ConfidenceCalibrator();
+  1599→    this.metaLearner = new MetaLearner();
+  1600→    this.anomalyDetector = new AnomalyDetector();
+  1601→    this.noiseFilter = new NoiseReductionFilter();
+  1602→    this.consecutiveMisses = 0;
+  1603→    this.isRecoveryMode = false;
+  1604→    this.sameDozenStreakCount = 0;
+  1605→    this.sameDozenStreakDozen = 0;
+  1606→    this.recurringMissDozen.clear();
+  1607→    this.recentDozens = [];
+  1608→    this.lastMissedDozens = [];
+  1609→    this.lastPrediction = null;
+  1610→    this.lastPredictedDozens = [];
+  1611→    this.totalWins = 0;
+  1612→    this.totalLosses = 0;
+  1613→    this.totalScore = 0;
+  1614→    this.systemWeights = {
+  1615→      beem: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1616→      twoDozen: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1617→      sameDozen: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1618→      deep4: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1619→      markov: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1620→      gap: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1621→      recovery: { recentWins: 0, recentTotal: 0, overallWins: 0, overallTotal: 0 },
+  1622→    };
+  1623→  }
+  1624→
+  1625→  /** Get current stats */
+  1626→  getStats(): {
+  1627→    totalSpins: number;
+  1628→    wins: number;
+  1629→    losses: number;
+  1630→    score: number;
+  1631→    winRate: number;
+  1632→    entropy: EntropyState;
+  1633→    chiSquare: ChiSquareState;
+  1634→    windowedPerformance: WindowedPerformance;
+  1635→    anomaly: { isAnomaly: boolean; mean: number; std: number; recoveryProgress: number };
+  1636→    gapData: Record<number, { gap: number; dueScore: number; overdue: boolean }>;
+  1637→    bayesian: BayesianState;
+  1638→    metaLearner: MetaLearnerState;
+  1639→    oscillation: OscillationState;
+  1640→    confidenceCalibration: { avgError: number; overConfidentBuckets: number; totalBuckets: number };
+  1641→  } {
+  1642→    const totalPredictions = this.totalWins + this.totalLosses;
+  1643→    return {
+  1644→      totalSpins: this.spins.length,
+  1645→      wins: this.totalWins,
+  1646→      losses: this.totalLosses,
+  1647→      score: this.totalScore,
+  1648→      winRate: totalPredictions > 0 ? this.totalWins / totalPredictions : 0,
+  1649→      entropy: this.entropyAnalyzer.getState(),
+  1650→      chiSquare: this.chiSquareAnalyzer.compute(),
+  1651→      windowedPerformance: this.windowedPerformance.compute(),
+  1652→      anomaly: this.anomalyDetector.getInfo(),
+  1653→      gapData: this.gapAnalyzer.getGapData(),
+  1654→      bayesian: this.bayesianEngine.getState(),
+  1655→      metaLearner: this.metaLearner.getState(),
+  1656→      oscillation: this.oscillationDetector.detect(),
+  1657→      confidenceCalibration: this.confidenceCalibrator.getOverallStats(),
+  1658→    };
+  1659→  }
+  1660→
+  1661→  /** Get prediction history */
+  1662→  getHistory(): HistoryEntry[] {
+  1663→    return [...this.predictionHistory];
+  1664→  }
+  1665→
+  1666→  /** Get recent spins */
+  1667→  getRecentSpins(count: number = 30): SpinRecord[] {
+  1668→    return this.spins.slice(-count);
+  1669→  }
+  1670→
+  1671→  /** Get current prediction without adding a spin */
+  1672→  getCurrentPrediction(): SystemPrediction | null {
+  1673→    return this.lastPrediction;
+  1674→  }
+  1675→
+  1676→  /** Get current consecutive miss count (for auto-train status) */
+  1677→  getConsecutiveMisses(): number {
+  1678→    return this.consecutiveMisses;
+  1679→  }
+  1680→
+  1681→  /** Check if engine is in recovery mode */
+  1682→  isInRecoveryMode(): boolean {
+  1683→    return this.isRecoveryMode;
+  1684→  }
+  1685→
+  1686→  /** Get all pattern memory entries for persistence */
+  1687→  getPatternMemory(): { patternKey: string; predictedDozens: number[]; hitCount: number; missCount: number; weight: number; emaWeight: number; bayesianPrior: number; bayesianPosterior: number }[] {
+  1688→    return this.patternLearner.getAll().map(entry => ({
+  1689→      patternKey: entry.patternKey,
+  1690→      predictedDozens: entry.predictedDozens,
+  1691→      hitCount: entry.hitCount,
+  1692→      missCount: entry.missCount,
+  1693→      weight: entry.weight,
+  1694→      emaWeight: entry.emaWeight,
+  1695→      bayesianPrior: entry.bayesianPrior,
+  1696→      bayesianPosterior: entry.bayesianPosterior,
+  1697→    }));
+  1698→  }
+  1699→
+  1700→  /** Dozen penalties/boosts from learning insights — applied to next prediction */
+  1701→  private dozenPenalties: Map<number, number> = new Map(); // dozen → penalty weight
+  1702→  private dozenBoosts: Map<number, number> = new Map();    // dozen → boost weight
+  1703→
+  1704→  /** AdaptiveLearner — true self-learning system */
+  1705→  private adaptiveLearner: AdaptiveLearner = new AdaptiveLearner();
+  1706→  private lastLearningAdjustment: LearningAdjustment | null = null;
+  1707→  /** Toggle for A/B testing — when false, adaptive learner is skipped entirely */
+  1708→  private adaptiveLearningEnabled: boolean = true;
+  1709→
+  1710→  /**
+  1711→   * Apply a penalty to a dozen — reduces its probability in the next prediction.
+  1712→   * Called from route.ts when learning insights detect a dozen is frequently missed.
+  1713→   */
+  1714→  applyDozenPenalty(dozen: number): void {
+  1715→    const currentPenalty = this.dozenPenalties.get(dozen) || 0;
+  1716→    this.dozenPenalties.set(dozen, currentPenalty + 0.3);
+  1717→    // Cap penalty at 0.9 to never fully eliminate a dozen
+  1718→    if (this.dozenPenalties.get(dozen)! > 0.9) {
+  1719→      this.dozenPenalties.set(dozen, 0.9);
+  1720→    }
+  1721→  }
+  1722→
+  1723→  /**
+  1724→   * Apply a boost to a dozen — increases its probability in the next prediction.
+  1725→   * Called from route.ts when learning insights detect a dozen is frequently hit correctly.
+  1726→   */
+  1727→  applyDozenBoost(dozen: number): void {
+  1728→    const currentBoost = this.dozenBoosts.get(dozen) || 0;
+  1729→    this.dozenBoosts.set(dozen, currentBoost + 0.2);
+  1730→    // Cap boost at 0.5
+  1731→    if (this.dozenBoosts.get(dozen)! > 0.5) {
+  1732→      this.dozenBoosts.set(dozen, 0.5);
+  1733→    }
+  1734→  }
+  1735→
+  1736→  /**
+  1737→   * Get current dozen penalties and boosts (for debugging/UI)
+  1738→   */
+  1739→  getDozenAdjustments(): { penalties: Record<number, number>; boosts: Record<number, number> } {
+  1740→    return {
+  1741→      penalties: Object.fromEntries(this.dozenPenalties),
+  1742→      boosts: Object.fromEntries(this.dozenBoosts),
+  1743→    };
+  1744→  }
+  1745→
+  1746→  /** Get AdaptiveLearner metrics — for simulation and diagnostics */
+  1747→  getAdaptiveLearnerMetrics() {
+  1748→    return this.adaptiveLearner.getMetrics();
+  1749→  }
+  1750→
+  1751→  /** Enable or disable adaptive learning (for A/B testing) */
+  1752→  setAdaptiveLearningEnabled(enabled: boolean): void {
+  1753→    this.adaptiveLearningEnabled = enabled;
+  1754→  }
+  1755→
+  1756→  /** Check if adaptive learning is enabled */
+  1757→  isAdaptiveLearningEnabled(): boolean {
+  1758→    return this.adaptiveLearningEnabled;
+  1759→  }
+  1760→
+  1761→  /** Get last learning adjustment — for decision impact display */
+  1762→  getLastLearningAdjustment(): LearningAdjustment | null {
+  1763→    return this.lastLearningAdjustment;
+  1764→  }
+  1765→
+  1766→  /**
+  1767→   * Apply learned dozen penalties/boosts to the final prediction.
+  1768→   * This is Step 21 in the prediction pipeline.
+  1769→   *
+  1770→   * If a dozen is penalized (frequently missed), we try to REPLACE it.
+  1771→   * If a dozen is boosted (frequently hit), we try to INCLUDE it.
+  1772→   */
+  1773→  private applyDozenPenaltiesBoosts(
+  1774→    pred: { dozens: number[]; confidence: number; source: string; patternType: string }
+  1775→  ): { dozens: number[]; confidence: number; source: string; patternType: string } {
+  1776→    const dozens = [...pred.dozens];
+  1777→    let source = pred.source;
+  1778→    let patternType = pred.patternType;
+  1779→    let modified = false;
+  1780→
+  1781→    // Apply penalties: remove penalized dozens and replace with boosted ones
+  1782→    for (let i = 0; i < dozens.length; i++) {
+  1783→      const penalty = this.dozenPenalties.get(dozens[i]) || 0;
+  1784→      if (penalty > 0) {
+  1785→        // Try to replace with a boosted dozen that's not already in the prediction
+  1786→        for (const d of [1, 2, 3]) {
+  1787→          const boost = this.dozenBoosts.get(d) || 0;
+  1788→          if (boost > 0 && !dozens.includes(d)) {
+  1789→            dozens[i] = d;
+  1790→            source = `${source}+LearnedAvoid`;
+  1791→            patternType = 'ai-learned';
+  1792→            modified = true;
+  1793→            break;
+  1794→          }
+  1795→        }
+  1796→        // If no boosted dozen available, replace with the dozen that has lowest penalty
+  1797→        if (!modified) {
+  1798→          const candidates = [1, 2, 3].filter(d => !dozens.includes(d));
+  1799→          if (candidates.length > 0) {
+  1800→            // Sort by penalty (ascending) then by boost (descending)
+  1801→            candidates.sort((a, b) => {
+  1802→              const pa = this.dozenPenalties.get(a) || 0;
+  1803→              const pb = this.dozenPenalties.get(b) || 0;
+  1804→              if (pa !== pb) return pa - pb;
+  1805→              return (this.dozenBoosts.get(b) || 0) - (this.dozenBoosts.get(a) || 0);
+  1806→            });
+  1807→            dozens[i] = candidates[0];
+  1808→            source = `${source}+LearnedAvoid`;
+  1809→            patternType = 'ai-learned';
+  1810→            modified = true;
+  1811→          }
+  1812→        }
+  1813→        break; // Only replace one dozen per prediction to maintain stability
+  1814→      }
+  1815→    }
+  1816→
+  1817→    // Apply boosts: if a boosted dozen is NOT in the prediction, try to include it
+  1818→    if (!modified) {
+  1819→      for (const d of [1, 2, 3]) {
+  1820→        const boost = this.dozenBoosts.get(d) || 0;
+  1821→        if (boost > 0.2 && !dozens.includes(d) && dozens.length < 2) {
+  1822→          // Add the boosted dozen if prediction only has 1 dozen
+  1823→          dozens.push(d);
+  1824→          source = `${source}+LearnedBoost`;
+  1825→          patternType = 'ai-learned';
+  1826→          modified = true;
+  1827→          break;
+  1828→        }
+  1829→      }
+  1830→    }
+  1831→
+  1832→    // Decay penalties and boosts slightly after each prediction (so they don't persist forever)
+  1833→    for (const [d, p] of this.dozenPenalties.entries()) {
+  1834→      this.dozenPenalties.set(d, p * 0.85);
+  1835→      if (this.dozenPenalties.get(d)! < 0.05) this.dozenPenalties.delete(d);
+  1836→    }
+  1837→    for (const [d, b] of this.dozenBoosts.entries()) {
+  1838→      this.dozenBoosts.set(d, b * 0.85);
+  1839→      if (this.dozenBoosts.get(d)! < 0.05) this.dozenBoosts.delete(d);
+  1840→    }
+  1841→
+  1842→    return {
+  1843→      dozens,
+  1844→      confidence: pred.confidence,
+  1845→      source,
+  1846→      patternType,
+  1847→    };
+  1848→  }
+  1849→
+  1850→  // ===========================================================================
+  1851→  // PREDICTION PIPELINE
+  1852→  // Combined: Pattern Tables → AI Override → Markov → Bayesian → Gap →
+  1853→  //   Streak → Oscillation → Chi-Square → Recovery → Meta-Selection →
+  1854→  //   Ensemble Fusion → Entropy Filter → Confidence Calibration → Final
+  1855→  // ===========================================================================
+  1856→
+  1857→  private generatePrediction(): SystemPrediction | null {
+  1858→    if (this.spins.length < 3) return null;
+  1859→
+  1860→    // ---- Step 1: Pattern Table Lookups ----
+  1861→    const beemPred = this.lookupBEEM();
+  1862→    const twoDozenPred = this.lookupTwoDozen();
+  1863→    const sameDozenPred = this.lookupSameDozen();
+  1864→    const deep4Pred = this.lookupDeep4();
+  1865→
+  1866→    // ---- Step 2: Markov Chain Prediction ----
+  1867→    const markovPred = this.predictMarkov();
+  1868→
+  1869→    // ---- Step 3: Gap-based Prediction ----
+  1870→    const gapPred = this.predictGap();
+  1871→
+  1872→    // ---- Step 4: Bayesian Prediction ----
+  1873→    const bayesianPred = this.predictBayesian();
+  1874→
+  1875→    // ---- Step 5: Oscillation Prediction ----
+  1876→    const oscillationPred = this.oscillationDetector.predict();
+  1877→
+  1878→    // ---- Step 6: Chi-Square Prediction ----
+  1879→    const chiSquarePred = this.chiSquareAnalyzer.predict();
+  1880→
+  1881→    // ---- Step 7: Recovery Mode Prediction ----
+  1882→    const recoveryPred = this.predictRecovery();
+  1883→
+  1884→    // ---- Step 8: Consensus / Vote-based Selection ----
+  1885→    const allPredictions: { dozens: number[]; confidence: number; source: string; patternType: PatternType }[] = [];
+  1886→
+  1887→    if (beemPred) allPredictions.push({ ...beemPred, source: 'beem', patternType: 'beem' });
+  1888→    if (twoDozenPred) allPredictions.push({ ...twoDozenPred, source: 'twoDozen', patternType: 'new' });
+  1889→    if (sameDozenPred) allPredictions.push({ ...sameDozenPred, source: 'sameDozen', patternType: 'i' });
+  1890→    if (deep4Pred) allPredictions.push({ ...deep4Pred, source: 'deep4', patternType: 'j' });
+  1891→    if (markovPred) allPredictions.push({ ...markovPred, source: 'markov', patternType: 'k' });
+  1892→    if (gapPred) allPredictions.push({ ...gapPred, source: 'gap', patternType: 'gap-last' });
+  1893→    if (bayesianPred) allPredictions.push({ ...bayesianPred, source: 'bayesian', patternType: 'bayesian' });
+  1894→    if (oscillationPred) allPredictions.push({ ...oscillationPred, source: 'oscillation', patternType: 'oscillation' });
+  1895→    if (chiSquarePred) allPredictions.push({ ...chiSquarePred, source: 'chiSquare', patternType: 'chi-squared' });
+  1896→    if (recoveryPred) allPredictions.push({ ...recoveryPred, source: 'recovery', patternType: 'critical-recovery' });
+  1897→
+  1898→    if (allPredictions.length === 0) {
+  1899→      // Default: predict the two most frequent recent dozens
+  1900→      return this.defaultPrediction();
+  1901→    }
+  1902→
+  1903→    // ---- Step 9: AI Learning Override ----
+  1904→    const overridden = this.applyAILearningOverride(allPredictions);
+  1905→
+  1906→    // ---- Step 10: Recent Frequency Analysis ----
+  1907→    const freqAdjusted = this.applyRecentFrequencyBoost(overridden);
+  1908→
+  1909→    // ---- Step 11: Anti-consecutive-miss adjustment ----
+  1910→    const antiMissAdjusted = this.applyAntiConsecutiveMiss(freqAdjusted);
+  1911→
+  1912→    // ---- Step 12: Same-Dozen Streak Detection ----
+  1913→    const streakPred = this.predictStreak();
+  1914→    if (streakPred) {
+  1915→      antiMissAdjusted.push({ ...streakPred, source: 'streak', patternType: 'hot-streak' });
+  1916→    }
+  1917→
+  1918→    // ---- Step 13: Ensemble Fusion (Borda Count) ----
+  1919→    const fused = this.ensembleFusion(antiMissAdjusted);
+  1920→
+  1921→    // ---- Step 13.5: AGGRESSIVE Consecutive Miss Override ----
+  1922→    // This is the LAST line of defense — after fusion, before confidence adjustment
+  1923→    // If 3+ consecutive misses, FORCE change the prediction
+  1924→    const missOverridden = this.applyStrongConsecutiveMissOverride(fused);
+  1925→
+  1926→    // ---- Step 14: Entropy Filter ----
+  1927→    const entropyModulated = this.entropyAnalyzer.modulateConfidence(missOverridden.confidence);
+  1928→
+  1929→    // ---- Step 15: Confidence Calibration ----
+  1930→    const calibrated = this.confidenceCalibrator.calibrate(entropyModulated);
+  1931→
+  1932→    // ---- Step 16: Noise Filter ----
+  1933→    const noiseFiltered = this.noiseFilter.filter('combined', calibrated.adjustedConfidence);
+  1934→
+  1935→    // ---- Step 17: Anomaly Detection adjustment ----
+  1936→    const anomalyMultiplier = this.anomalyDetector.getConfidenceMultiplier();
+  1937→    const finalConfidence = Math.min(0.95, noiseFiltered * anomalyMultiplier);
+  1938→
+  1939→    // ---- Step 18: Windowed Performance threshold adjustment ----
+  1940→    const thresholdAdj = this.windowedPerformance.getThresholdAdjustment();
+  1941→
+  1942→    // ---- Step 19: Meta-Learner Selection ----
+  1943→    // When in strong recovery mode, use the override result directly
+  1944→    // Otherwise, apply meta-learner for normal operation
+  1945→    const afterMeta = this.consecutiveMisses >= STRONG_RECOVERY_THRESHOLD
+  1946→      ? missOverridden  // Force override — don't let meta-learner revert
+  1947→      : this.applyMetaSelection(antiMissAdjusted, missOverridden);
+  1948→
+  1949→    // ---- Step 20: HOT DOZEN FORCE-INCLUDE (ABSOLUTE LAST STEP) ----
+  1950→    // This is the FINAL override — nothing can override this
+  1951→    // If a dozen is dominating recent results, ALWAYS include it
+  1952→    const finalDozens = this.applyHotDozenForceInclude(afterMeta);
+  1953→
+  1954→    // ---- Step 21: AdaptiveLearner — True Self-Learning Adjustment ----
+  1955→    // The adaptive learner scores all 3 dozens based on learned context features,
+  1956→    // then selects the best pair. It overrides the engine's choice if learning
+  1957→    // suggests a better alternative.
+  1958→    let learningAdjustedDozens = finalDozens;
+  1959→    let adaptiveConfidence = finalConfidence;
+  1960→    let adaptiveSource = finalDozens.source;
+  1961→    let adaptivePatternType = finalDozens.patternType;
+  1962→
+  1963→    if (this.spins.length >= 5 && this.adaptiveLearningEnabled) {
+  1964→      const adaptiveContext = AdaptiveLearner.buildContext(
+  1965→        this.recentDozens,
+  1966→        this.sameDozenStreakCount,
+  1967→        this.sameDozenStreakDozen,
+  1968→        this.gapAnalyzer.getGap(1),
+  1969→        this.gapAnalyzer.getGap(2),
+  1970→        this.gapAnalyzer.getGap(3),
+  1971→        this.spins.length > 0 ? this.spins[this.spins.length - 1].number : 0,
+  1972→        this.consecutiveMisses,
+  1973→      );
+  1974→
+  1975→      const adjustment = this.adaptiveLearner.scoreDozens(
+  1976→        adaptiveContext,
+  1977→        finalDozens.dozens,
+  1978→        finalConfidence,
+  1979→      );
+  1980→
+  1981→      this.lastLearningAdjustment = adjustment;
+  1982→
+  1983→      // Adaptive Learner Override Logic:
+  1984→      // - During miss streaks (2+): learner ALWAYS overrides (engine is failing)
+  1985→      // - With significant score gap: learner overrides (it found a better option)
+  1986→      // - Normal case: apply learner's penalties/boosts as adjustments
+  1987→      const inMissStreak = this.consecutiveMisses >= 2;
+  1988→      const isSignificantOverride = adjustment.learningChangedDecision;
+  1989→
+  1990→      if (inMissStreak && adjustment.learningChangedDecision) {
+  1991→        // CRITICAL: We're in a miss streak AND learner suggests different dozens
+  1992→        // → OVERRIDE immediately — the engine's current strategy is failing
+  1993→        learningAdjustedDozens = {
+  1994→          dozens: adjustment.chosenDozens,
+  1995→          confidence: adjustment.confidence,
+  1996→          source: adjustment.explorationUsed
+  1997→            ? `${finalDozens.source}+Explore`
+  1998→            : `${finalDozens.source}+AdaptiveRecovery`,
+  1999→          patternType: 'ai-learned',
+  2000→        };
+
+[showing lines 1-2000 of 3327; use offset=2001 with limit to continue reading]

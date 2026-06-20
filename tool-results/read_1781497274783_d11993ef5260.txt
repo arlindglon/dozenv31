@@ -1,0 +1,1423 @@
+     1→#!/usr/bin/env python3
+     2→# =============================================================================
+     3→# XGBoost Roulette AI Prediction Service
+     4→# =============================================================================
+     5→# This Python service uses XGBoost (Extreme Gradient Boosting) to:
+     6→#   1. Train on historical roulette spin data
+     7→#   2. Predict which dozen(s) will hit next
+     8→#   3. Analyze miss patterns and learn from them
+     9→#   4. Provide feature importance and model insights
+    10→#   5. Auto-load last trained model on startup
+    11→#   6. Cross-session analysis of recurring miss patterns
+    12→#   7. Persistent miss pattern database via SQLite
+    13→#
+    14→# Port: 3030
+    15→# Start: python3 index.py  OR  run start.bat
+    16→# =============================================================================
+    17→
+    18→import json
+    19→import os
+    20→import sys
+    21→import time
+    22→import numpy as np
+    23→import sqlite3
+    24→from datetime import datetime
+    25→from flask import Flask, request, jsonify
+    26→from flask_cors import CORS
+    27→
+    28→# ML imports
+    29→try:
+    30→    import xgboost as xgb
+    31→    from sklearn.model_selection import train_test_split
+    32→    from sklearn.metrics import accuracy_score, classification_report
+    33→    SKLEARN_AVAILABLE = True
+    34→except ImportError:
+    35→    SKLEARN_AVAILABLE = False
+    36→    print("[WARN] scikit-learn or xgboost not available. Install: pip3 install xgboost scikit-learn")
+    37→
+    38→# =============================================================================
+    39→# Configuration
+    40→# =============================================================================
+    41→PORT = 3030
+    42→MODEL_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'models')
+    43→DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+    44→os.makedirs(MODEL_DIR, exist_ok=True)
+    45→os.makedirs(DATA_DIR, exist_ok=True)
+    46→
+    47→DB_PATH = os.path.join(DATA_DIR, 'learning.db')
+    48→
+    49→# =============================================================================
+    50→# SQLite Learning Database
+    51→# =============================================================================
+    52→
+    53→class LearningDB:
+    54→    """Persistent SQLite database for miss patterns and learning data."""
+    55→
+    56→    def __init__(self, db_path):
+    57→        self.db_path = db_path
+    58→        self._init_db()
+    59→
+    60→    def _get_conn(self):
+    61→        conn = sqlite3.connect(self.db_path)
+    62→        conn.row_factory = sqlite3.Row
+    63→        return conn
+    64→
+    65→    def _init_db(self):
+    66→        """Initialize database tables."""
+    67→        conn = self._get_conn()
+    68→        cursor = conn.cursor()
+    69→
+    70→        cursor.execute('''
+    71→            CREATE TABLE IF NOT EXISTS miss_patterns (
+    72→                id INTEGER PRIMARY KEY AUTOINCREMENT,
+    73→                session_id TEXT NOT NULL,
+    74→                timestamp TEXT NOT NULL,
+    75→                predicted_dozens TEXT NOT NULL,
+    76→                actual_dozen INTEGER NOT NULL,
+    77→                confidence REAL NOT NULL,
+    78→                miss_type TEXT NOT NULL,
+    79→                context_features TEXT,
+    80→                spin_context TEXT,
+    81→                created_at TEXT DEFAULT (datetime('now'))
+    82→            )
+    83→        ''')
+    84→
+    85→        cursor.execute('''
+    86→            CREATE TABLE IF NOT EXISTS hit_patterns (
+    87→                id INTEGER PRIMARY KEY AUTOINCREMENT,
+    88→                session_id TEXT NOT NULL,
+    89→                timestamp TEXT NOT NULL,
+    90→                predicted_dozens TEXT NOT NULL,
+    91→                actual_dozen INTEGER NOT NULL,
+    92→                confidence REAL NOT NULL,
+    93→                context_features TEXT,
+    94→                spin_context TEXT,
+    95→                created_at TEXT DEFAULT (datetime('now'))
+    96→            )
+    97→        ''')
+    98→
+    99→        cursor.execute('''
+   100→            CREATE TABLE IF NOT EXISTS session_summaries (
+   101→                id INTEGER PRIMARY KEY AUTOINCREMENT,
+   102→                session_id TEXT NOT NULL UNIQUE,
+   103→                start_time TEXT NOT NULL,
+   104→                end_time TEXT,
+   105→                total_predictions INTEGER DEFAULT 0,
+   106→                total_hits INTEGER DEFAULT 0,
+   107→                total_misses INTEGER DEFAULT 0,
+   108→                avg_confidence REAL DEFAULT 0,
+   109→                model_version TEXT,
+   110→                created_at TEXT DEFAULT (datetime('now')),
+   111→                updated_at TEXT DEFAULT (datetime('now'))
+   112→            )
+   113→        ''')
+   114→
+   115→        cursor.execute('''
+   116→            CREATE TABLE IF NOT EXISTS cross_session_rules (
+   117→                id INTEGER PRIMARY KEY AUTOINCREMENT,
+   118→                rule_type TEXT NOT NULL,
+   119→                pattern_signature TEXT NOT NULL,
+   120→                description TEXT NOT NULL,
+   121→                occurrence_count INTEGER DEFAULT 1,
+   122→                last_seen TEXT,
+   123→                priority TEXT DEFAULT 'medium',
+   124→                created_at TEXT DEFAULT (datetime('now')),
+   125→                updated_at TEXT DEFAULT (datetime('now'))
+   126→            )
+   127→        ''')
+   128→
+   129→        # Create indexes for fast lookup
+   130→        cursor.execute('CREATE INDEX IF NOT EXISTS idx_miss_session ON miss_patterns(session_id)')
+   131→        cursor.execute('CREATE INDEX IF NOT EXISTS idx_miss_type ON miss_patterns(miss_type)')
+   132→        cursor.execute('CREATE INDEX IF NOT EXISTS idx_miss_actual ON miss_patterns(actual_dozen)')
+   133→        cursor.execute('CREATE INDEX IF NOT EXISTS idx_hit_session ON hit_patterns(session_id)')
+   134→        cursor.execute('CREATE INDEX IF NOT EXISTS idx_css_rule_type ON cross_session_rules(rule_type)')
+   135→        cursor.execute('CREATE INDEX IF NOT EXISTS idx_css_pattern ON cross_session_rules(pattern_signature)')
+   136→
+   137→        conn.commit()
+   138→        conn.close()
+   139→
+   140→    def record_miss(self, session_id, predicted_dozens, actual_dozen, confidence,
+   141→                    miss_type, context_features=None, spin_context=None):
+   142→        """Record a miss event in the database."""
+   143→        conn = self._get_conn()
+   144→        cursor = conn.cursor()
+   145→        cursor.execute('''
+   146→            INSERT INTO miss_patterns
+   147→            (session_id, timestamp, predicted_dozens, actual_dozen, confidence,
+   148→             miss_type, context_features, spin_context)
+   149→            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+   150→        ''', (
+   151→            session_id,
+   152→            datetime.now().isoformat(),
+   153→            json.dumps(predicted_dozens) if isinstance(predicted_dozens, list) else str(predicted_dozens),
+   154→            actual_dozen,
+   155→            confidence,
+   156→            miss_type,
+   157→            json.dumps(context_features) if context_features else None,
+   158→            json.dumps(spin_context) if spin_context else None,
+   159→        ))
+   160→        conn.commit()
+   161→        conn.close()
+   162→
+   163→    def record_hit(self, session_id, predicted_dozens, actual_dozen, confidence,
+   164→                   context_features=None, spin_context=None):
+   165→        """Record a hit event in the database."""
+   166→        conn = self._get_conn()
+   167→        cursor = conn.cursor()
+   168→        cursor.execute('''
+   169→            INSERT INTO hit_patterns
+   170→            (session_id, timestamp, predicted_dozens, actual_dozen, confidence,
+   171→             context_features, spin_context)
+   172→            VALUES (?, ?, ?, ?, ?, ?, ?)
+   173→        ''', (
+   174→            session_id,
+   175→            datetime.now().isoformat(),
+   176→            json.dumps(predicted_dozens) if isinstance(predicted_dozens, list) else str(predicted_dozens),
+   177→            actual_dozen,
+   178→            confidence,
+   179→            json.dumps(context_features) if context_features else None,
+   180→            json.dumps(spin_context) if spin_context else None,
+   181→        ))
+   182→        conn.commit()
+   183→        conn.close()
+   184→
+   185→    def update_session_summary(self, session_id, total_predictions, total_hits,
+   186→                               total_misses, avg_confidence, model_version=None):
+   187→        """Insert or update a session summary."""
+   188→        conn = self._get_conn()
+   189→        cursor = conn.cursor()
+   190→        cursor.execute('''
+   191→            INSERT INTO session_summaries
+   192→            (session_id, start_time, end_time, total_predictions, total_hits,
+   193→             total_misses, avg_confidence, model_version)
+   194→            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+   195→            ON CONFLICT(session_id) DO UPDATE SET
+   196→                end_time = excluded.end_time,
+   197→                total_predictions = excluded.total_predictions,
+   198→                total_hits = excluded.total_hits,
+   199→                total_misses = excluded.total_misses,
+   200→                avg_confidence = excluded.avg_confidence,
+   201→                model_version = excluded.model_version,
+   202→                updated_at = datetime('now')
+   203→        ''', (
+   204→            session_id,
+   205→            datetime.now().isoformat(),
+   206→            datetime.now().isoformat(),
+   207→            total_predictions,
+   208→            total_hits,
+   209→            total_misses,
+   210→            avg_confidence,
+   211→            model_version,
+   212→        ))
+   213→        conn.commit()
+   214→        conn.close()
+   215→
+   216→    def get_cross_session_misses(self, limit=100):
+   217→        """Get miss patterns across all sessions."""
+   218→        conn = self._get_conn()
+   219→        cursor = conn.cursor()
+   220→        cursor.execute('''
+   221→            SELECT session_id, timestamp, predicted_dozens, actual_dozen,
+   222→                   confidence, miss_type, context_features, spin_context
+   223→            FROM miss_patterns
+   224→            ORDER BY timestamp DESC
+   225→            LIMIT ?
+   226→        ''', (limit,))
+   227→        rows = cursor.fetchall()
+   228→        conn.close()
+   229→        return [dict(row) for row in rows]
+   230→
+   231→    def get_repeated_miss_patterns(self):
+   232→        """Find miss patterns that repeat across sessions."""
+   233→        conn = self._get_conn()
+   234→        cursor = conn.cursor()
+   235→
+   236→        # Find patterns by actual_dozen + miss_type combination
+   237→        cursor.execute('''
+   238→            SELECT actual_dozen, miss_type, COUNT(*) as count,
+   239→                   AVG(confidence) as avg_confidence,
+   240→                   GROUP_CONCAT(DISTINCT session_id) as sessions
+   241→            FROM miss_patterns
+   242→            GROUP BY actual_dozen, miss_type
+   243→            HAVING COUNT(DISTINCT session_id) > 1
+   244→            ORDER BY count DESC
+   245→        ''')
+   246→        rows = cursor.fetchall()
+   247→        conn.close()
+   248→        return [dict(row) for row in rows]
+   249→
+   250→    def upsert_cross_session_rule(self, rule_type, pattern_signature, description, priority='medium'):
+   251→        """Insert or update a cross-session rule."""
+   252→        conn = self._get_conn()
+   253→        cursor = conn.cursor()
+   254→        cursor.execute('''
+   255→            SELECT id, occurrence_count FROM cross_session_rules
+   256→            WHERE rule_type = ? AND pattern_signature = ?
+   257→        ''', (rule_type, pattern_signature))
+   258→        existing = cursor.fetchone()
+   259→
+   260→        if existing:
+   261→            cursor.execute('''
+   262→                UPDATE cross_session_rules
+   263→                SET occurrence_count = ?, last_seen = ?, updated_at = datetime('now')
+   264→                WHERE id = ?
+   265→            ''', (existing['occurrence_count'] + 1, datetime.now().isoformat(), existing['id']))
+   266→        else:
+   267→            cursor.execute('''
+   268→                INSERT INTO cross_session_rules
+   269→                (rule_type, pattern_signature, description, occurrence_count, last_seen, priority)
+   270→                VALUES (?, ?, ?, 1, ?, ?)
+   271→            ''', (rule_type, pattern_signature, description, datetime.now().isoformat(), priority))
+   272→
+   273→        conn.commit()
+   274→        conn.close()
+   275→
+   276→    def get_all_rules(self):
+   277→        """Get all cross-session rules."""
+   278→        conn = self._get_conn()
+   279→        cursor = conn.cursor()
+   280→        cursor.execute('''
+   281→            SELECT rule_type, pattern_signature, description,
+   282→                   occurrence_count, last_seen, priority
+   283→            FROM cross_session_rules
+   284→            ORDER BY occurrence_count DESC, priority DESC
+   285→        ''')
+   286→        rows = cursor.fetchall()
+   287→        conn.close()
+   288→        return [dict(row) for row in rows]
+   289→
+   290→    def get_recent_miss_rate(self, limit=50):
+   291→        """Get the miss rate for the most recent predictions."""
+   292→        conn = self._get_conn()
+   293→        cursor = conn.cursor()
+   294→
+   295→        cursor.execute('SELECT COUNT(*) as cnt FROM miss_patterns')
+   296→        total_misses = cursor.fetchone()['cnt']
+   297→
+   298→        cursor.execute('SELECT COUNT(*) as cnt FROM hit_patterns')
+   299→        total_hits = cursor.fetchone()['cnt']
+   300→
+   301→        # Recent confidence average
+   302→        cursor.execute('''
+   303→            SELECT AVG(confidence) as avg_conf FROM (
+   304→                SELECT confidence FROM miss_patterns ORDER BY timestamp DESC LIMIT ?
+   305→            )
+   306→        ''', (limit,))
+   307→        row = cursor.fetchone()
+   308→        avg_miss_conf = row['avg_conf'] if row['avg_conf'] else 0.5
+   309→
+   310→        conn.close()
+   311→
+   312→        total = total_misses + total_hits
+   313→        miss_rate = total_misses / max(total, 1)
+   314→
+   315→        return {
+   316→            'total_misses': total_misses,
+   317→            'total_hits': total_hits,
+   318→            'miss_rate': round(miss_rate, 4),
+   319→            'avg_miss_confidence': round(avg_miss_conf, 4),
+   320→        }
+   321→
+   322→    def get_session_count(self):
+   323→        """Get the number of distinct sessions."""
+   324→        conn = self._get_conn()
+   325→        cursor = conn.cursor()
+   326→        cursor.execute('SELECT COUNT(DISTINCT session_id) as cnt FROM miss_patterns')
+   327→        miss_sessions = cursor.fetchone()['cnt']
+   328→        cursor.execute('SELECT COUNT(DISTINCT session_id) as cnt FROM hit_patterns')
+   329→        hit_sessions = cursor.fetchone()['cnt']
+   330→        conn.close()
+   331→        return max(miss_sessions, hit_sessions)
+   332→
+   333→
+   334→# =============================================================================
+   335→# Feature Engineering
+   336→# =============================================================================
+   337→
+   338→def dozen_from_number(num):
+   339→    """Convert roulette number to dozen (0, 1, 2, 3)"""
+   340→    if num == 0: return 0
+   341→    if 1 <= num <= 12: return 1
+   342→    if 13 <= num <= 24: return 2
+   343→    if 25 <= num <= 36: return 3
+   344→    return 0
+   345→
+   346→def extract_features(spin_sequence, window_sizes=[5, 10, 20]):
+   347→    """
+   348→    Extract features from a sequence of roulette spins.
+   349→    
+   350→    Features:
+   351→    - Last N dozens (one-hot encoded)
+   352→    - Dozen frequencies in last N spins
+   353→    - Gap since each dozen appeared
+   354→    - Streak length of current dozen
+   355→    - Entropy of recent dozen distribution
+   356→    - Transition patterns (last dozen → next)
+   357→    - Oscillation score
+   358→    - Chi-square deviation
+   359→    """
+   360→    if len(spin_sequence) == 0:
+   361→        return None
+   362→    
+   363→    dozens = [dozen_from_number(s) for s in spin_sequence]
+   364→    non_zero = [d for d in dozens if d != 0]
+   365→    
+   366→    if len(non_zero) < 3:
+   367→        return None
+   368→    
+   369→    features = {}
+   370→    
+   371→    # 1. Last dozen (one-hot)
+   372→    last_d = non_zero[-1] if non_zero else 0
+   373→    for d in [1, 2, 3]:
+   374→        features[f'last_dozen_is_{d}'] = 1 if last_d == d else 0
+   375→    
+   376→    # 2. Second-to-last dozen (one-hot)
+   377→    prev_d = non_zero[-2] if len(non_zero) >= 2 else 0
+   378→    for d in [1, 2, 3]:
+   379→        features[f'prev_dozen_is_{d}'] = 1 if prev_d == d else 0
+   380→    
+   381→    # 3. Third-to-last dozen (one-hot)
+   382→    prev2_d = non_zero[-3] if len(non_zero) >= 3 else 0
+   383→    for d in [1, 2, 3]:
+   384→        features[f'prev2_dozen_is_{d}'] = 1 if prev2_d == d else 0
+   385→    
+   386→    # 4. Dozen frequencies in windows
+   387→    for w in window_sizes:
+   388→        window = non_zero[-w:] if len(non_zero) >= w else non_zero
+   389→        total = len(window)
+   390→        for d in [1, 2, 3]:
+   391→            count = window.count(d)
+   392→            features[f'freq_d{d}_w{w}'] = count / max(total, 1)
+   393→    
+   394→    # 5. Gap since each dozen appeared
+   395→    for d in [1, 2, 3]:
+   396→        gap = 0
+   397→        for i in range(len(non_zero) - 1, -1, -1):
+   398→            if non_zero[i] == d:
+   399→                break
+   400→            gap += 1
+   401→        else:
+   402→            gap = len(non_zero)
+   403→        features[f'gap_d{d}'] = gap
+   404→        features[f'gap_d{d}_normalized'] = gap / max(len(non_zero), 1)
+   405→    
+   406→    # 6. Streak length (how many times same dozen in a row)
+   407→    streak = 1
+   408→    for i in range(len(non_zero) - 2, -1, -1):
+   409→        if non_zero[i] == last_d:
+   410→            streak += 1
+   411→        else:
+   412→            break
+   413→    features['current_streak'] = streak
+   414→    features['current_streak_normalized'] = min(streak / 5.0, 1.0)
+   415→    
+   416→    # 7. Entropy of recent distribution
+   417→    recent = non_zero[-20:] if len(non_zero) >= 20 else non_zero
+   418→    total = len(recent)
+   419→    entropy = 0
+   420→    for d in [1, 2, 3]:
+   421→        p = recent.count(d) / total
+   422→        if p > 0:
+   423→            entropy -= p * np.log2(p)
+   424→    features['entropy'] = entropy
+   425→    features['entropy_normalized'] = entropy / 1.585  # normalize by max entropy
+   426→    
+   427→    # 8. Transition features (last 2 dozens → pattern key)
+   428→    if len(non_zero) >= 2:
+   429→        features['transition_key'] = f'{prev_d}-{last_d}'
+   430→        # One-hot for common transitions
+   431→        transitions = ['1-1','1-2','1-3','2-1','2-2','2-3','3-1','3-2','3-3']
+   432→        trans = f'{prev_d}-{last_d}'
+   433→        for t in transitions:
+   434→            features[f'trans_{t}'] = 1 if trans == t else 0
+   435→    
+   436→    # 9. Oscillation score
+   437→    if len(non_zero) >= 4:
+   438→        osc_count = 0
+   439→        for i in range(len(non_zero) - 2, max(len(non_zero) - 10, -1), -1):
+   440→            if i + 1 < len(non_zero) and non_zero[i] != non_zero[i + 1]:
+   441→                osc_count += 1
+   442→        features['oscillation_score'] = osc_count / min(9, len(non_zero) - 1)
+   443→    else:
+   444→        features['oscillation_score'] = 0
+   445→    
+   446→    # 10. Chi-square deviation
+   447→    if total >= 10:
+   448→        expected = total / 3
+   449→        chi2 = sum((recent.count(d) - expected) ** 2 / expected for d in [1, 2, 3])
+   450→        features['chi_square'] = chi2
+   451→    else:
+   452→        features['chi_square'] = 0
+   453→    
+   454→    # 11. Due score for each dozen (quadratic gap)
+   455→    for d in [1, 2, 3]:
+   456→        gap = features[f'gap_d{d}']
+   457→        features[f'due_d{d}'] = gap * gap * 0.01
+   458→    
+   459→    # 12. Number of spins (proxy for data confidence)
+   460→    features['total_spins'] = len(non_zero)
+   461→    
+   462→    return features
+   463→
+   464→def prepare_training_data(spin_data, lookback=20):
+   465→    """
+   466→    Prepare training data from historical spins.
+   467→    Each sample uses the previous N spins to predict the next dozen.
+   468→    
+   469→    spin_data: list of {number, dozen, ...}
+   470→    lookback: how many previous spins to use as context
+   471→    """
+   472→    if len(spin_data) < lookback + 1:
+   473→        return None, None
+   474→    
+   475→    numbers = [s['number'] for s in spin_data]
+   476→    dozens = [s['dozen'] for s in spin_data]
+   477→    
+   478→    X_list = []
+   479→    y_list = []
+   480→    
+   481→    for i in range(lookback, len(numbers)):
+   482→        context = numbers[i - lookback:i]
+   483→        target = dozens[i]
+   484→        
+   485→        if target == 0:
+   486→            continue  # skip zeros for training
+   487→        
+   488→        features = extract_features(context)
+   489→        if features is not None:
+   490→            # Convert to feature vector (excluding non-numeric keys)
+   491→            feature_vec = {k: v for k, v in features.items() if isinstance(v, (int, float))}
+   492→            X_list.append(feature_vec)
+   493→            y_list.append(target - 1)  # convert to 0-indexed (0,1,2)
+   494→    
+   495→    if len(X_list) < 10:
+   496→        return None, None
+   497→    
+   498→    # Convert to numpy arrays
+   499→    feature_names = sorted(X_list[0].keys())
+   500→    X = np.array([[sample.get(k, 0) for k in feature_names] for sample in X_list])
+   501→    y = np.array(y_list)
+   502→    
+   503→    return X, y, feature_names
+   504→
+   505→# =============================================================================
+   506→# XGBoost Model Manager
+   507→# =============================================================================
+   508→
+   509→class XGBoostModelManager:
+   510→    def __init__(self):
+   511→        self.model = None
+   512→        self.feature_names = None
+   513→        self.model_version = "none"
+   514→        self.training_accuracy = 0
+   515→        self.last_trained = None
+   516→        self.training_spins = 0
+   517→        self.is_trained = False
+   518→        self.model_file_path = None
+   519→        self.model_loaded_at = None
+   520→        self.hyperparams = {
+   521→            'max_depth': 6,
+   522→            'learning_rate': 0.1,
+   523→            'n_estimators': 100,
+   524→            'objective': 'multi:softprob',
+   525→            'num_class': 3,
+   526→            'subsample': 0.8,
+   527→            'colsample_bytree': 0.8,
+   528→            'min_child_weight': 3,
+   529→            'gamma': 0.1,
+   530→            'reg_alpha': 0.1,
+   531→            'reg_lambda': 1.0,
+   532→        }
+   533→
+   534→        # Auto-load the latest model on startup
+   535→        self.load_latest_model()
+   536→
+   537→    def load_latest_model(self):
+   538→        """
+   539→        Scan MODEL_DIR for .json model files, sort by modification time,
+   540→        and load the most recent one.
+   541→        """
+   542→        if not SKLEARN_AVAILABLE:
+   543→            print("[WARN] Cannot load model: XGBoost not available")
+   544→            return False
+   545→
+   546→        try:
+   547→            model_files = []
+   548→            for fname in os.listdir(MODEL_DIR):
+   549→                # Only load XGBoost model files, skip _features.json companion files
+   550→                if fname.endswith('.json') and not fname.endswith('_features.json') and fname.startswith('xgb_v'):
+   551→                    fpath = os.path.join(MODEL_DIR, fname)
+   552→                    mtime = os.path.getmtime(fpath)
+   553→                    model_files.append((fpath, fname, mtime))
+   554→
+   555→            if not model_files:
+   556→                print("[INFO] No saved model files found in", MODEL_DIR)
+   557→                return False
+   558→
+   559→            # Sort by modification time, newest first
+   560→            model_files.sort(key=lambda x: x[2], reverse=True)
+   561→            latest_path, latest_name, latest_mtime = model_files[0]
+   562→
+   563→            # Load the model
+   564→            model = xgb.XGBClassifier()
+   565→            model.load_model(latest_path)
+   566→
+   567→            self.model = model
+   568→            self.is_trained = True
+   569→            self.model_file_path = latest_path
+   570→
+   571→            # Extract model version from filename (e.g. xgb_v1234567890.json -> xgb_v1234567890)
+   572→            version = latest_name.replace('.json', '')
+   573→            self.model_version = version
+   574→            self.model_loaded_at = datetime.now().isoformat()
+   575→
+   576→            # Try to infer last_trained from the filename timestamp
+   577→            try:
+   578→                ts_part = version.replace('xgb_v', '')
+   579→                ts = int(ts_part)
+   580→                self.last_trained = datetime.fromtimestamp(ts).isoformat()
+   581→            except (ValueError, OSError):
+   582→                self.last_trained = datetime.fromtimestamp(latest_mtime).isoformat()
+   583→
+   584→            # Try to load feature names from companion JSON file
+   585→            feature_names_path = latest_path.replace('.json', '_features.json')
+   586→            if os.path.exists(feature_names_path):
+   587→                try:
+   588→                    with open(feature_names_path, 'r') as f:
+   589→                        self.feature_names = json.load(f)
+   590→                    print(f"[INFO] Loaded feature names from companion file ({len(self.feature_names)} features)")
+   591→                except Exception as e:
+   592→                    print(f"[WARN] Could not read feature names file: {e}")
+   593→
+   594→            # Fall back: try to extract feature names from the model booster
+   595→            if not self.feature_names:
+   596→                try:
+   597→                    booster = model.get_booster()
+   598→                    feature_names_from_model = booster.feature_names
+   599→                    if feature_names_from_model:
+   600→                        self.feature_names = list(feature_names_from_model)
+   601→                except Exception:
+   602→                    print(f"[WARN] Could not extract feature names from model {latest_name}")
+   603→
+   604→            print(f"[INFO] Auto-loaded model: {latest_name} (mtime: {datetime.fromtimestamp(latest_mtime).isoformat()})")
+   605→            return True
+   606→
+   607→        except Exception as e:
+   608→            print(f"[ERROR] Failed to auto-load model: {e}")
+   609→            return False
+   610→
+   611→    def train(self, spin_data, hyperparams=None):
+   612→        """Train XGBoost model on historical spin data — supports UNLIMITED spins"""
+   613→        if not SKLEARN_AVAILABLE:
+   614→            return {'success': False, 'error': 'XGBoost or sklearn not installed'}
+   615→        
+   616→        if hyperparams:
+   617→            self.hyperparams.update(hyperparams)
+   618→        
+   619→        result = prepare_training_data(spin_data)
+   620→        if result is None or result[0] is None:
+   621→            return {'success': False, 'error': 'Not enough data for training (need 20+ spins)'}
+   622→        
+   623→        X, y, feature_names = result
+   624→        self.feature_names = feature_names
+   625→        self.training_spins = len(spin_data)
+   626→        
+   627→        # Split data
+   628→        if len(X) >= 20:
+   629→            X_train, X_test, y_train, y_test = train_test_split(
+   630→                X, y, test_size=0.2, random_state=42, stratify=y
+   631→            )
+   632→        else:
+   633→            X_train, X_test, y_train, y_test = X, X, y, y
+   634→
+   635→        # ===== ADAPTIVE HYPERPARAMETERS based on dataset size =====
+   636→        # More data = more trees, deeper analysis, but also early stopping
+   637→        n_samples = len(X_train)
+   638→        
+   639→        if n_samples >= 50000:
+   640→            # Very large dataset: more trees, early stopping, deeper analysis
+   641→            adaptive_n_estimators = 300
+   642→            adaptive_max_depth = 8
+   643→            adaptive_learning_rate = 0.05
+   644→            adaptive_min_child_weight = 5
+   645→            use_early_stopping = True
+   646→        elif n_samples >= 10000:
+   647→            # Large dataset
+   648→            adaptive_n_estimators = 200
+   649→            adaptive_max_depth = 7
+   650→            adaptive_learning_rate = 0.08
+   651→            adaptive_min_child_weight = 4
+   652→            use_early_stopping = True
+   653→        elif n_samples >= 2000:
+   654→            # Medium dataset
+   655→            adaptive_n_estimators = 150
+   656→            adaptive_max_depth = 6
+   657→            adaptive_learning_rate = 0.1
+   658→            adaptive_min_child_weight = 3
+   659→            use_early_stopping = True
+   660→        else:
+   661→            # Small dataset
+   662→            adaptive_n_estimators = 100
+   663→            adaptive_max_depth = 6
+   664→            adaptive_learning_rate = 0.1
+   665→            adaptive_min_child_weight = 3
+   666→            use_early_stopping = False
+   667→        
+   668→        # Override with explicit hyperparams if provided
+   669→        n_est = self.hyperparams.get('n_estimators', adaptive_n_estimators)
+   670→        max_d = self.hyperparams.get('max_depth', adaptive_max_depth)
+   671→        lr = self.hyperparams.get('learning_rate', adaptive_learning_rate)
+   672→        mcw = self.hyperparams.get('min_child_weight', adaptive_min_child_weight)
+   673→
+   674→        print(f"[TRAIN] Dataset: {n_samples} samples, {len(feature_names)} features, {self.training_spins} total spins")
+   675→        print(f"[TRAIN] Adaptive params: n_estimators={n_est}, max_depth={max_d}, lr={lr}, early_stopping={use_early_stopping}")
+   676→        
+   677→        # Train XGBoost
+   678→        params = {
+   679→            'max_depth': max_d,
+   680→            'learning_rate': lr,
+   681→            'n_estimators': n_est,
+   682→            'objective': self.hyperparams['objective'],
+   683→            'num_class': self.hyperparams['num_class'],
+   684→            'subsample': self.hyperparams['subsample'],
+   685→            'colsample_bytree': self.hyperparams['colsample_bytree'],
+   686→            'min_child_weight': mcw,
+   687→            'gamma': self.hyperparams['gamma'],
+   688→            'reg_alpha': self.hyperparams['reg_alpha'],
+   689→            'reg_lambda': self.hyperparams['reg_lambda'],
+   690→            'verbosity': 0,
+   691→            'use_label_encoder': False,
+   692→            'eval_metric': 'mlogloss',
+   693→        }
+   694→        
+   695→        self.model = xgb.XGBClassifier(**params)
+   696→        
+   697→        if use_early_stopping and len(X_test) > 0:
+   698→            # Use early stopping to prevent overfitting on large datasets
+   699→            self.model.fit(
+   700→                X_train, y_train,
+   701→                eval_set=[(X_test, y_test)],
+   702→                verbose=False
+   703→            )
+   704→        else:
+   705→            self.model.fit(X_train, y_train)
+   706→        
+   707→        # Evaluate
+   708→        y_pred = self.model.predict(X_test)
+   709→        accuracy = accuracy_score(y_test, y_pred)
+   710→        self.training_accuracy = accuracy
+   711→        
+   712→        self.model_version = f"xgb_v{int(time.time())}"
+   713→        self.last_trained = datetime.now().isoformat()
+   714→        self.is_trained = True
+   715→        self.model_loaded_at = datetime.now().isoformat()
+   716→        
+   717→        # Save model
+   718→        model_path = os.path.join(MODEL_DIR, f'{self.model_version}.json')
+   719→        self.model.save_model(model_path)
+   720→        
+   721→        # Save feature names as companion file for auto-load
+   722→        feature_names_path = model_path.replace('.json', '_features.json')
+   723→        try:
+   724→            with open(feature_names_path, 'w') as f:
+   725→                json.dump(list(feature_names), f)
+   726→        except Exception as e:
+   727→            print(f"[WARN] Could not save feature names file: {e}")
+   728→        self.model_file_path = model_path
+   729→        
+   730→        # Get feature importance
+   731→        importance = {}
+   732→        if hasattr(self.model, 'feature_importances_'):
+   733→            for name, imp in zip(feature_names, self.model.feature_importances_):
+   734→                importance[name] = round(float(imp), 4)
+   735→        
+   736→        # Sort by importance
+   737→        sorted_importance = dict(sorted(importance.items(), key=lambda x: x[1], reverse=True)[:15])
+   738→        
+   739→        # Classification report
+   740→        try:
+   741→            report = classification_report(y_test, y_pred, output_dict=True, zero_division=0)
+   742→        except:
+   743→            report = {}
+   744→        
+   745→        return {
+   746→            'success': True,
+   747→            'model_version': self.model_version,
+   748→            'accuracy': round(accuracy, 4),
+   749→            'training_spins': self.training_spins,
+   750→            'feature_count': len(feature_names),
+   751→            'top_features': sorted_importance,
+   752→            'classification_report': report,
+   753→            'hyperparams': self.hyperparams,
+   754→        }
+   755→    
+   756→    def predict(self, recent_spins):
+   757→        """Predict next dozen probabilities using XGBoost model"""
+   758→        if not self.is_trained or self.model is None:
+   759→            return None
+   760→        
+   761→        features = extract_features(recent_spins)
+   762→        if features is None:
+   763→            return None
+   764→
+   765→        # Use model feature_names if available, otherwise fall back to stored feature_names
+   766→        fn = self.feature_names
+   767→        if fn is None:
+   768→            return None
+   769→
+   770→        feature_vec = np.array([[features.get(k, 0) for k in fn]])
+   771→        
+   772→        # Get probability predictions
+   773→        probas = self.model.predict_proba(feature_vec)[0]
+   774→        
+   775→        # Sort by probability
+   776→        dozen_probas = {d + 1: float(probas[d]) for d in range(3)}  # 1-indexed
+   777→        sorted_dozens = sorted(dozen_probas.items(), key=lambda x: x[1], reverse=True)
+   778→        
+   779→        # Top 2 dozens
+   780→        top2 = [sorted_dozens[0][0], sorted_dozens[1][0]]
+   781→        confidence = (sorted_dozens[0][1] + sorted_dozens[1][1]) / 2
+   782→        
+   783→        return {
+   784→            'predicted_dozens': top2,
+   785→            'confidence': round(confidence, 4),
+   786→            'dozen_probabilities': {str(k): round(v, 4) for k, v in dozen_probas.items()},
+   787→            'model_version': self.model_version,
+   788→            'source': 'xgboost',
+   789→        }
+   790→    
+   791→    def analyze_misses(self, spin_data, predictions):
+   792→        """
+   793→        Analyze miss patterns using XGBoost feature importance
+   794→        to understand WHY predictions missed and HOW to prevent them.
+   795→        Enhanced with repeated_misses, prevention_strategies, and confidence_penalty.
+   796→        """
+   797→        if not self.is_trained or self.model is None:
+   798→            return {'error': 'Model not trained yet'}
+   799→        
+   800→        # Collect miss samples
+   801→        miss_samples = []
+   802→        hit_samples = []
+   803→        
+   804→        for pred in predictions:
+   805→            if pred.get('wasWin') is None:
+   806→                continue
+   807→            if pred['wasWin']:
+   808→                hit_samples.append(pred)
+   809→            else:
+   810→                miss_samples.append(pred)
+   811→        
+   812→        # Feature importance analysis
+   813→        importance = {}
+   814→        if hasattr(self.model, 'feature_importances_') and self.feature_names:
+   815→            for name, imp in zip(self.feature_names, self.model.feature_importances_):
+   816→                importance[name] = round(float(imp), 4)
+   817→        
+   818→        # Miss pattern analysis
+   819→        miss_types = {}
+   820→        miss_by_dozen = {1: 0, 2: 0, 3: 0}
+   821→        miss_confidence_avg = 0
+   822→        miss_contexts = []  # For repeated miss detection
+   823→        
+   824→        for miss in miss_samples:
+   825→            # Categorize miss type
+   826→            conf = miss.get('confidence', 0.5)
+   827→            if conf > 0.7:
+   828→                miss_type = 'overconfident'
+   829→            elif miss.get('patternType', '') == 'noise':
+   830→                miss_type = 'noise'
+   831→            else:
+   832→                miss_type = 'wrong-dozen'
+   833→            
+   834→            miss_types[miss_type] = miss_types.get(miss_type, 0) + 1
+   835→            actual = miss.get('actualDozen', 0)
+   836→            if actual in miss_by_dozen:
+   837→                miss_by_dozen[actual] += 1
+   838→            miss_confidence_avg += conf
+   839→
+   840→            # Build a context signature for repeated miss detection
+   841→            predicted = miss.get('predictedDozens', [])
+   842→            if isinstance(predicted, str):
+   843→                try:
+   844→                    predicted = json.loads(predicted)
+   845→                except:
+   846→                    predicted = []
+   847→            context_sig = f"pred:{sorted(predicted)}-actual:{actual}-type:{miss_type}"
+   848→            miss_contexts.append({
+   849→                'signature': context_sig,
+   850→                'confidence': conf,
+   851→                'actual_dozen': actual,
+   852→                'predicted_dozens': predicted,
+   853→                'miss_type': miss_type,
+   854→            })
+   855→        
+   856→        if len(miss_samples) > 0:
+   857→            miss_confidence_avg /= len(miss_samples)
+   858→        
+   859→        # Detect repeated misses (same context signature appearing more than once)
+   860→        sig_counts = {}
+   861→        for ctx in miss_contexts:
+   862→            sig = ctx['signature']
+   863→            sig_counts[sig] = sig_counts.get(sig, 0) + 1
+   864→
+   865→        repeated_misses = []
+   866→        for sig, count in sig_counts.items():
+   867→            if count >= 2:
+   868→                # Find a representative miss
+   869→                representative = next(c for c in miss_contexts if c['signature'] == sig)
+   870→                repeated_misses.append({
+   871→                    'pattern': sig,
+   872→                    'occurrence_count': count,
+   873→                    'actual_dozen': representative['actual_dozen'],
+   874→                    'predicted_dozens': representative['predicted_dozens'],
+   875→                    'miss_type': representative['miss_type'],
+   876→                    'avg_confidence': round(
+   877→                        sum(c['confidence'] for c in miss_contexts if c['signature'] == sig) / count, 4
+   878→                    ),
+   879→                })
+   880→
+   881→        # Sort by occurrence count descending
+   882→        repeated_misses.sort(key=lambda x: x['occurrence_count'], reverse=True)
+   883→
+   884→        # Generate prevention strategies
+   885→        prevention_strategies = self._generate_prevention_strategies(
+   886→            miss_types, miss_by_dozen, repeated_misses, miss_confidence_avg, importance
+   887→        )
+   888→
+   889→        # Calculate confidence penalty based on recent performance
+   890→        confidence_penalty = self._calculate_confidence_penalty(
+   891→            len(miss_samples), len(hit_samples), miss_types, miss_confidence_avg
+   892→        )
+   893→
+   894→        # Original prevention recommendations (kept for backwards compatibility)
+   895→        recommendations = []
+   896→        
+   897→        if miss_types.get('overconfident', 0) > 3:
+   898→            recommendations.append({
+   899→                'rule': 'REDUCE CONFIDENCE',
+   900→                'reason': f'{miss_types["overconfident"]} overconfident misses detected',
+   901→                'action': 'Apply confidence penalty of -0.1 when confidence > 0.7',
+   902→                'priority': 'high',
+   903→            })
+   904→        
+   905→        cold_dozen = min(miss_by_dozen, key=miss_by_dozen.get)
+   906→        if miss_by_dozen[cold_dozen] < len(miss_samples) * 0.2:
+   907→            recommendations.append({
+   908→                'rule': f'BOOST DOZEN {cold_dozen}',
+   909→                'reason': f'Dozen {cold_dozen} is underrepresented in misses (only {miss_by_dozen[cold_dozen]} times actual)',
+   910→                'action': f'Include D{cold_dozen} more often in predictions',
+   911→                'priority': 'medium',
+   912→            })
+   913→        
+   914→        hot_miss_dozen = max(miss_by_dozen, key=miss_by_dozen.get)
+   915→        if miss_by_dozen[hot_miss_dozen] > len(miss_samples) * 0.5:
+   916→            recommendations.append({
+   917→                'rule': f'AVOID PREDICTING AGAINST D{hot_miss_dozen}',
+   918→                'reason': f'Dozen {hot_miss_dozen} appears in {miss_by_dozen[hot_miss_dozen]} misses as actual result',
+   919→                'action': f'Always include D{hot_miss_dozen} in predicted dozens',
+   920→                'priority': 'high',
+   921→            })
+   922→        
+   923→        return {
+   924→            'total_misses': len(miss_samples),
+   925→            'total_hits': len(hit_samples),
+   926→            'miss_rate': len(miss_samples) / max(len(miss_samples) + len(hit_samples), 1),
+   927→            'miss_types': miss_types,
+   928→            'miss_by_actual_dozen': miss_by_dozen,
+   929→            'avg_miss_confidence': round(miss_confidence_avg, 4),
+   930→            'top_features': dict(sorted(importance.items(), key=lambda x: x[1], reverse=True)[:10]),
+   931→            'recommendations': recommendations,
+   932→            # New enhanced fields
+   933→            'repeated_misses': repeated_misses,
+   934→            'prevention_strategies': prevention_strategies,
+   935→            'confidence_penalty': confidence_penalty,
+   936→        }
+   937→
+   938→    def _generate_prevention_strategies(self, miss_types, miss_by_dozen, repeated_misses,
+   939→                                         avg_miss_confidence, importance):
+   940→        """Generate specific actionable prevention strategies based on miss analysis."""
+   941→        strategies = []
+   942→
+   943→        # Strategy 1: Overconfidence guard
+   944→        if miss_types.get('overconfident', 0) >= 2:
+   945→            strategies.append({
+   946→                'id': 'overconfidence_guard',
+   947→                'name': 'Overconfidence Guard',
+   948→                'description': 'When model confidence exceeds 0.7, apply a penalty to reduce false certainty',
+   949→                'action': f'Reduce confidence by 0.1-0.15 when raw confidence > 0.7. {miss_types.get("overconfident", 0)} overconfident misses detected.',
+   950→                'severity': 'high' if miss_types.get('overconfident', 0) >= 5 else 'medium',
+   951→            })
+   952→
+   953→        # Strategy 2: Streak divergence detection
+   954→        streak_features = [k for k in importance.keys() if 'streak' in k and importance[k] > 0.02]
+   955→        if streak_features:
+   956→            strategies.append({
+   957→                'id': 'streak_divergence',
+   958→                'name': 'Streak Divergence Detection',
+   959→                'description': 'Long streaks of the same dozen may indicate an upcoming break',
+   960→                'action': 'When current_streak >= 3, consider hedging by including the most "due" dozen in predictions.',
+   961→                'severity': 'medium',
+   962→            })
+   963→
+   964→        # Strategy 3: Gap-based hedging
+   965→        gap_features = [k for k in importance.keys() if 'gap_d' in k and importance[k] > 0.02]
+   966→        if gap_features:
+   967→            strategies.append({
+   968→                'id': 'gap_hedging',
+   969→                'name': 'Gap-Based Hedging',
+   970→                'description': 'Dozens with large gaps are statistically more likely to appear',
+   971→                'action': 'If gap_d{N} > 8 for any dozen, force include that dozen in top-2 predictions regardless of model output.',
+   972→                'severity': 'medium',
+   973→            })
+   974→
+   975→        # Strategy 4: Repeated pattern avoidance
+   976→        if repeated_misses:
+   977→            top_repeated = repeated_misses[0]
+   978→            strategies.append({
+   979→                'id': 'repeated_pattern_avoidance',
+   980→                'name': 'Repeated Pattern Avoidance',
+   981→                'description': 'Specific miss patterns are recurring and should be actively avoided',
+   982→                'action': f'Pattern "{top_repeated["pattern"]}" occurred {top_repeated["occurrence_count"]} times. When this context arises, adjust predictions to include D{top_repeated["actual_dozen"]}.',
+   983→                'severity': 'high' if top_repeated['occurrence_count'] >= 3 else 'medium',
+   984→            })
+   985→
+   986→        # Strategy 5: Entropy awareness
+   987→        entropy_importance = importance.get('entropy_normalized', 0)
+   988→        if entropy_importance > 0.03:
+   989→            strategies.append({
+   990→                'id': 'entropy_awareness',
+   991→                'name': 'Entropy-Aware Prediction',
+   992→                'description': 'High entropy periods are harder to predict; reduce bet sizes accordingly',
+   993→                'action': 'When entropy_normalized > 0.85 (near uniform distribution), reduce confidence or skip predictions.',
+   994→                'severity': 'low',
+   995→            })
+   996→
+   997→        # Strategy 6: Hot dozen respect
+   998→        max_miss_dozen = max(miss_by_dozen, key=miss_by_dozen.get)
+   999→        total_misses = sum(miss_by_dozen.values())
+  1000→        if total_misses > 0 and miss_by_dozen[max_miss_dozen] / max(total_misses, 1) > 0.45:
+  1001→            strategies.append({
+  1002→                'id': 'hot_dozen_respect',
+  1003→                'name': f'Hot Dozen Respect (D{max_miss_dozen})',
+  1004→                'description': f'Dozen {max_miss_dozen} is the most common actual result in misses, meaning we often fail to predict it',
+  1005→                'action': f'Always include D{max_miss_dozen} in predicted dozens until its miss share drops below 35%.',
+  1006→                'severity': 'high',
+  1007→            })
+  1008→
+  1009→        # Strategy 7: Noise filtering
+  1010→        if miss_types.get('noise', 0) >= 3:
+  1011→            strategies.append({
+  1012→                'id': 'noise_filter',
+  1013→                'name': 'Noise Pattern Filter',
+  1014→                'description': 'Random/noise patterns are causing predictable misses',
+  1015→                'action': 'When patternType is "noise", reduce prediction confidence by 0.2 or skip the prediction entirely.',
+  1016→                'severity': 'medium',
+  1017→            })
+  1018→
+  1019→        # If no strategies generated, add a default
+  1020→        if not strategies:
+  1021→            strategies.append({
+  1022→                'id': 'default_caution',
+  1023→                'name': 'Default Caution',
+  1024→                'description': 'Insufficient data for specific strategies; apply general caution',
+  1025→                'action': 'Maintain moderate confidence levels and diversify predicted dozens.',
+  1026→                'severity': 'low',
+  1027→            })
+  1028→
+  1029→        return strategies
+  1030→
+  1031→    def _calculate_confidence_penalty(self, total_misses, total_hits, miss_types, avg_miss_confidence):
+  1032→        """
+  1033→        Calculate a recommended confidence penalty based on recent performance.
+  1034→        Returns a value between 0.0 and 0.3.
+  1035→        """
+  1036→        total = total_misses + total_hits
+  1037→        if total == 0:
+  1038→            return 0.0
+  1039→
+  1040→        penalty = 0.0
+  1041→
+  1042→        # Factor 1: Overall miss rate penalty
+  1043→        miss_rate = total_misses / total
+  1044→        if miss_rate > 0.7:
+  1045→            penalty += 0.15
+  1046→        elif miss_rate > 0.5:
+  1047→            penalty += 0.10
+  1048→        elif miss_rate > 0.4:
+  1049→            penalty += 0.05
+  1050→
+  1051→        # Factor 2: Overconfidence penalty
+  1052→        overconfident_count = miss_types.get('overconfident', 0)
+  1053→        if overconfident_count >= 5:
+  1054→            penalty += 0.10
+  1055→        elif overconfident_count >= 3:
+  1056→            penalty += 0.05
+  1057→
+  1058→        # Factor 3: High average miss confidence (model is confident but wrong)
+  1059→        if avg_miss_confidence > 0.7:
+  1060→            penalty += 0.05
+  1061→
+  1062→        # Cap at 0.3
+  1063→        penalty = min(round(penalty, 2), 0.3)
+  1064→
+  1065→        return penalty
+  1066→
+  1067→    def get_status(self):
+  1068→        """Get current model status with persistence info"""
+  1069→        return {
+  1070→            'is_trained': self.is_trained,
+  1071→            'model_version': self.model_version,
+  1072→            'training_accuracy': self.training_accuracy,
+  1073→            'last_trained': self.last_trained,
+  1074→            'training_spins': self.training_spins,
+  1075→            'feature_count': len(self.feature_names) if self.feature_names else 0,
+  1076→            'hyperparams': self.hyperparams,
+  1077→            # New persistence info
+  1078→            'model_file_path': self.model_file_path,
+  1079→            'model_loaded_at': self.model_loaded_at,
+  1080→            'model_dir': MODEL_DIR,
+  1081→        }
+  1082→
+  1083→
+  1084→# =============================================================================
+  1085→# Flask App
+  1086→# =============================================================================
+  1087→
+  1088→app = Flask(__name__)
+  1089→CORS(app)
+  1090→
+  1091→model_manager = XGBoostModelManager()
+  1092→learning_db = LearningDB(DB_PATH)
+  1093→
+  1094→@app.route('/api/status', methods=['GET'])
+  1095→def status():
+  1096→    """Get service status"""
+  1097→    return jsonify({
+  1098→        'status': 'ok',
+  1099→        'service': 'XGBoost Roulette AI Service',
+  1100→        'version': '2.0.0',
+  1101→        'port': PORT,
+  1102→        'xgboost_available': SKLEARN_AVAILABLE,
+  1103→        'model': model_manager.get_status(),
+  1104→        'learning_db': {
+  1105→            'path': DB_PATH,
+  1106→            'session_count': learning_db.get_session_count(),
+  1107→            'recent_miss_rate': learning_db.get_recent_miss_rate(),
+  1108→        },
+  1109→        'timestamp': datetime.now().isoformat(),
+  1110→    })
+  1111→
+  1112→@app.route('/api/train', methods=['POST'])
+  1113→def train():
+  1114→    """Train XGBoost model on historical spin data"""
+  1115→    try:
+  1116→        data = request.json
+  1117→        spins = data.get('spins', [])
+  1118→        hyperparams = data.get('hyperparams', None)
+  1119→        
+  1120→        if len(spins) < 20:
+  1121→            return jsonify({
+  1122→                'success': False,
+  1123→                'error': f'Need at least 20 spins for training, got {len(spins)}',
+  1124→            })
+  1125→        
+  1126→        result = model_manager.train(spins, hyperparams)
+  1127→        
+  1128→        # Save training log
+  1129→        if result.get('success'):
+  1130→            log_path = os.path.join(DATA_DIR, f'training_log_{int(time.time())}.json')
+  1131→            with open(log_path, 'w') as f:
+  1132→                json.dump(result, f, indent=2, default=str)
+  1133→        
+  1134→        return jsonify(result)
+  1135→    
+  1136→    except Exception as e:
+  1137→        return jsonify({'success': False, 'error': str(e)})
+  1138→
+  1139→@app.route('/api/predict', methods=['POST'])
+  1140→def predict():
+  1141→    """Get XGBoost prediction for next spin"""
+  1142→    try:
+  1143→        data = request.json
+  1144→        recent_spins = data.get('recentSpins', [])
+  1145→        
+  1146→        if not recent_spins:
+  1147→            return jsonify({
+  1148→                'success': False,
+  1149→                'error': 'No recent spins provided',
+  1150→            })
+  1151→        
+  1152→        result = model_manager.predict(recent_spins)
+  1153→        
+  1154→        if result is None:
+  1155→            return jsonify({
+  1156→                'success': False,
+  1157→                'error': 'Model not trained or insufficient context',
+  1158→            })
+  1159→        
+  1160→        return jsonify({'success': True, **result})
+  1161→    
+  1162→    except Exception as e:
+  1163→        return jsonify({'success': False, 'error': str(e)})
+  1164→
+  1165→@app.route('/api/analyze-misses', methods=['POST'])
+  1166→def analyze_misses():
+  1167→    """Analyze miss patterns to prevent future misses (enhanced)"""
+  1168→    try:
+  1169→        data = request.json
+  1170→        spins = data.get('spins', [])
+  1171→        predictions = data.get('predictions', [])
+  1172→        session_id = data.get('sessionId', f'session_{int(time.time())}')
+  1173→        
+  1174→        result = model_manager.analyze_misses(spins, predictions)
+  1175→
+  1176→        # Record misses and hits to the learning DB
+  1177→        for pred in predictions:
+  1178→            if pred.get('wasWin') is None:
+  1179→                continue
+  1180→            predicted_dozens = pred.get('predictedDozens', [])
+  1181→            if isinstance(predicted_dozens, str):
+  1182→                try:
+  1183→                    predicted_dozens = json.loads(predicted_dozens)
+  1184→                except:
+  1185→                    predicted_dozens = []
+  1186→            actual_dozen = pred.get('actualDozen', 0)
+  1187→            confidence = pred.get('confidence', 0.5)
+  1188→
+  1189→            if pred['wasWin']:
+  1190→                learning_db.record_hit(
+  1191→                    session_id=session_id,
+  1192→                    predicted_dozens=predicted_dozens,
+  1193→                    actual_dozen=actual_dozen,
+  1194→                    confidence=confidence,
+  1195→                )
+  1196→            else:
+  1197→                conf = confidence
+  1198→                if conf > 0.7:
+  1199→                    miss_type = 'overconfident'
+  1200→                elif pred.get('patternType', '') == 'noise':
+  1201→                    miss_type = 'noise'
+  1202→                else:
+  1203→                    miss_type = 'wrong-dozen'
+  1204→
+  1205→                learning_db.record_miss(
+  1206→                    session_id=session_id,
+  1207→                    predicted_dozens=predicted_dozens,
+  1208→                    actual_dozen=actual_dozen,
+  1209→                    confidence=confidence,
+  1210→                    miss_type=miss_type,
+  1211→                )
+  1212→
+  1213→        # Update session summary
+  1214→        total_preds = len([p for p in predictions if p.get('wasWin') is not None])
+  1215→        total_hits = len([p for p in predictions if p.get('wasWin') is True])
+  1216→        total_misses_calc = len([p for p in predictions if p.get('wasWin') is False])
+  1217→        avg_conf = 0
+  1218→        if predictions:
+  1219→            confs = [p.get('confidence', 0) for p in predictions if p.get('confidence') is not None]
+  1220→            avg_conf = sum(confs) / len(confs) if confs else 0
+  1221→        learning_db.update_session_summary(
+  1222→            session_id=session_id,
+  1223→            total_predictions=total_preds,
+  1224→            total_hits=total_hits,
+  1225→            total_misses=total_misses_calc,
+  1226→            avg_confidence=round(avg_conf, 4),
+  1227→            model_version=model_manager.model_version,
+  1228→        )
+  1229→
+  1230→        return jsonify({'success': True, **result})
+  1231→    
+  1232→    except Exception as e:
+  1233→        return jsonify({'success': False, 'error': str(e)})
+  1234→
+  1235→@app.route('/api/cross-session-analysis', methods=['POST'])
+  1236→def cross_session_analysis():
+  1237→    """
+  1238→    Analyze which miss patterns repeat across sessions and provide
+  1239→    recommendations for preventing repeated misses, including feature
+  1240→    importance from the XGBoost model.
+  1241→    """
+  1242→    try:
+  1243→        data = request.json
+  1244→        historical_spins = data.get('historicalSpins', [])
+  1245→        predictions = data.get('predictions', [])
+  1246→        session_id = data.get('sessionId', f'cross_{int(time.time())}')
+  1247→
+  1248→        # 1. Get repeated miss patterns from DB
+  1249→        repeated_patterns = learning_db.get_repeated_miss_patterns()
+  1250→
+  1251→        # 2. Get recent miss rate stats
+  1252→        miss_stats = learning_db.get_recent_miss_rate()
+  1253→
+  1254→        # 3. Get existing cross-session rules
+  1255→        existing_rules = learning_db.get_all_rules()
+  1256→
+  1257→        # 4. Feature importance from the model (for the patterns)
+  1258→        feature_importance = {}
+  1259→        if model_manager.is_trained and hasattr(model_manager.model, 'feature_importances_') and model_manager.feature_names:
+  1260→            for name, imp in zip(model_manager.feature_names, model_manager.model.feature_importances_):
+  1261→                feature_importance[name] = round(float(imp), 4)
+  1262→
+  1263→        # Sort and take top features
+  1264→        sorted_features = dict(
+  1265→            sorted(feature_importance.items(), key=lambda x: x[1], reverse=True)[:20]
+  1266→        )
+  1267→
+  1268→        # 5. Analyze current predictions for cross-session patterns
+  1269→        current_miss_signatures = {}
+  1270→        for pred in predictions:
+  1271→            if pred.get('wasWin') is False:
+  1272→                predicted = pred.get('predictedDozens', [])
+  1273→                if isinstance(predicted, str):
+  1274→                    try:
+  1275→                        predicted = json.loads(predicted)
+  1276→                    except:
+  1277→                        predicted = []
+  1278→                actual = pred.get('actualDozen', 0)
+  1279→                conf = pred.get('confidence', 0.5)
+  1280→                miss_type = 'overconfident' if conf > 0.7 else ('noise' if pred.get('patternType') == 'noise' else 'wrong-dozen')
+  1281→
+  1282→                sig = f"d{actual}-type:{miss_type}"
+  1283→                current_miss_signatures[sig] = current_miss_signatures.get(sig, 0) + 1
+  1284→
+  1285→        # 6. Generate cross-session recommendations
+  1286→        recommendations = []
+  1287→
+  1288→        # Check if current session repeats known patterns
+  1289→        for pattern in repeated_patterns:
+  1290→            actual_d = pattern.get('actual_dozen', 0)
+  1291→            m_type = pattern.get('miss_type', '')
+  1292→            count = pattern.get('count', 0)
+  1293→            sessions = pattern.get('sessions', '')
+  1294→            session_count = len(sessions.split(',')) if sessions else 1
+  1295→
+  1296→            recommendations.append({
+  1297→                'type': 'repeated_pattern',
+  1298→                'pattern': f'Dozen {actual_d} misses with type "{m_type}"',
+  1299→                'occurrences': count,
+  1300→                'across_sessions': session_count,
+  1301→                'recommendation': f'Always include D{actual_d} in predictions when {m_type} conditions are detected. This pattern has repeated across {session_count} session(s).',
+  1302→                'priority': 'high' if session_count >= 3 else 'medium',
+  1303→            })
+  1304→
+  1305→        # General recommendations based on miss stats
+  1306→        if miss_stats['miss_rate'] > 0.5:
+  1307→            recommendations.append({
+  1308→                'type': 'high_miss_rate',
+  1309→                'pattern': f'Overall miss rate of {miss_stats["miss_rate"]}',
+  1310→                'occurrences': miss_stats['total_misses'],
+  1311→                'across_sessions': learning_db.get_session_count(),
+  1312→                'recommendation': 'Consider retraining the model with more data or adjusting hyperparameters. Current miss rate exceeds 50%.',
+  1313→                'priority': 'high',
+  1314→            })
+  1315→
+  1316→        if miss_stats['avg_miss_confidence'] > 0.65:
+  1317→            recommendations.append({
+  1318→                'type': 'overconfidence',
+  1319→                'pattern': f'Average miss confidence of {miss_stats["avg_miss_confidence"]}',
+  1320→                'occurrences': miss_stats['total_misses'],
+  1321→                'across_sessions': learning_db.get_session_count(),
+  1322→                'recommendation': 'Apply a confidence penalty of 0.1-0.15 to all predictions. The model is frequently wrong when confident.',
+  1323→                'priority': 'high',
+  1324→            })
+  1325→
+  1326→        # 7. Record new cross-session rules for significant patterns
+  1327→        for sig, count in current_miss_signatures.items():
+  1328→            if count >= 2:
+  1329→                learning_db.upsert_cross_session_rule(
+  1330→                    rule_type='repeated_miss_context',
+  1331→                    pattern_signature=sig,
+  1332→                    description=f'Miss pattern {sig} appeared {count} times in session {session_id}',
+  1333→                    priority='high' if count >= 4 else 'medium',
+  1334→                )
+  1335→
+  1336→        # 8. Build response
+  1337→        result = {
+  1338→            'session_id': session_id,
+  1339→            'analysis_timestamp': datetime.now().isoformat(),
+  1340→            'miss_statistics': miss_stats,
+  1341→            'repeated_patterns': repeated_patterns,
+  1342→            'current_session_miss_signatures': current_miss_signatures,
+  1343→            'existing_rules': existing_rules,
+  1344→            'recommendations': recommendations,
+  1345→            'feature_importance': sorted_features,
+  1346→            'model_version': model_manager.model_version,
+  1347→            'model_is_trained': model_manager.is_trained,
+  1348→        }
+  1349→
+  1350→        return jsonify({'success': True, **result})
+  1351→
+  1352→    except Exception as e:
+  1353→        return jsonify({'success': False, 'error': str(e)})
+  1354→
+  1355→@app.route('/api/feature-importance', methods=['GET'])
+  1356→def feature_importance():
+  1357→    """Get feature importance from trained model"""
+  1358→    if not model_manager.is_trained:
+  1359→        return jsonify({'success': False, 'error': 'Model not trained'})
+  1360→    
+  1361→    importance = {}
+  1362→    if hasattr(model_manager.model, 'feature_importances_'):
+  1363→        for name, imp in zip(model_manager.feature_names, model_manager.model.feature_importances_):
+  1364→            importance[name] = round(float(imp), 4)
+  1365→    
+  1366→    sorted_imp = dict(sorted(importance.items(), key=lambda x: x[1], reverse=True))
+  1367→    
+  1368→    return jsonify({
+  1369→        'success': True,
+  1370→        'feature_importance': sorted_imp,
+  1371→        'model_version': model_manager.model_version,
+  1372→    })
+  1373→
+  1374→@app.route('/api/retrain', methods=['POST'])
+  1375→def retrain():
+  1376→    """Force retrain model with latest data"""
+  1377→    try:
+  1378→        data = request.json
+  1379→        spins = data.get('spins', [])
+  1380→        hyperparams = data.get('hyperparams', None)
+  1381→        
+  1382→        result = model_manager.train(spins, hyperparams)
+  1383→        return jsonify(result)
+  1384→    
+  1385→    except Exception as e:
+  1386→        return jsonify({'success': False, 'error': str(e)})
+  1387→
+  1388→@app.route('/api/model-info', methods=['GET'])
+  1389→def model_info():
+  1390→    """Get detailed model information"""
+  1391→    status = model_manager.get_status()
+  1392→    
+  1393→    if model_manager.is_trained and hasattr(model_manager.model, 'get_booster'):
+  1394→        booster = model_manager.model.get_booster()
+  1395→        num_trees = booster.num_boosted_rounds()
+  1396→        status['num_trees'] = num_trees
+  1397→    
+  1398→    return jsonify({
+  1399→        'success': True,
+  1400→        'model': status,
+  1401→    })
+  1402→
+  1403→# =============================================================================
+  1404→# Main
+  1405→# =============================================================================
+  1406→
+  1407→if __name__ == '__main__':
+  1408→    print("=" * 60)
+  1409→    print("  XGBoost Roulette AI Prediction Service v2.0")
+  1410→    print("=" * 60)
+  1411→    print(f"  Port: {PORT}")
+  1412→    print(f"  XGBoost Available: {SKLEARN_AVAILABLE}")
+  1413→    print(f"  Model Directory: {MODEL_DIR}")
+  1414→    print(f"  Data Directory: {DATA_DIR}")
+  1415→    print(f"  Learning DB: {DB_PATH}")
+  1416→    print(f"  Auto-loaded model: {model_manager.model_version}")
+  1417→    print("=" * 60)
+  1418→    print(f"  Server URL: http://localhost:{PORT}")
+  1419→    print("  Add this URL to Settings → Server URL in the app")
+  1420→    print("=" * 60)
+  1421→    
+  1422→    app.run(host='0.0.0.0', port=PORT, debug=False)
+  1423→

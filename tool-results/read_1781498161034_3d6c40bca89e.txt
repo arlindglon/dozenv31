@@ -1,0 +1,2002 @@
+     1→'use client';
+     2→
+     3→import { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+     4→import { motion, AnimatePresence } from 'framer-motion';
+     5→import {
+     6→  Card, CardContent, CardHeader, CardTitle, CardDescription,
+     7→} from '@/components/ui/card';
+     8→import { Button } from '@/components/ui/button';
+     9→import { Badge } from '@/components/ui/badge';
+    10→import { Progress } from '@/components/ui/progress';
+    11→import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+    12→import { Textarea } from '@/components/ui/textarea';
+    13→import { Separator } from '@/components/ui/separator';
+    14→import { ScrollArea } from '@/components/ui/scroll-area';
+    15→import {
+    16→  Tooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+    17→} from '@/components/ui/tooltip';
+    18→import {
+    19→  Target, TrendingUp, TrendingDown, RotateCcw, Trash2, Zap,
+    20→  BarChart3, Activity, Brain, Shield, ChevronUp, ChevronDown,
+    21→  Upload, History, Sparkles, AlertCircle, CheckCircle2, XCircle,
+    22→  Minus, Gauge, Crown, Flame, Snowflake, Waves, Eye, Filter,
+    23→  Database, ShieldCheck, BookOpen, Lightbulb, Settings, Server,
+    24→  RefreshCw, Link2, Wifi, WifiOff, Timer, Trophy,
+    25→} from 'lucide-react';
+    26→import {
+    27→  Dozen, Prediction, SystemPrediction, PatternType,
+    28→  getDozen, isRed, isBlack, DOZEN_COLORS, DOZEN_BG_COLORS,
+    29→  DOZEN_LABELS, formatPrediction, RED_NUMBERS, BLACK_NUMBERS,
+    30→} from '@/lib/roulette/types';
+    31→
+    32→// =============================================================================
+    33→// Types
+    34→// =============================================================================
+    35→
+    36→interface PreviousResult {
+    37→  system1: boolean;
+    38→  system2: boolean;
+    39→  system3: boolean;
+    40→  combined: boolean;
+    41→  previousNumber: number;
+    42→}
+    43→
+    44→interface SystemStats {
+    45→  total: number;
+    46→  correct: number;
+    47→  streak: number;
+    48→  bestStreak: number;
+    49→}
+    50→
+    51→interface ApiStats {
+    52→  system1: SystemStats;
+    53→  system2: SystemStats;
+    54→  system3: SystemStats;
+    55→  combined: SystemStats;
+    56→}
+    57→
+    58→interface SpinData {
+    59→  number: number;
+    60→  dozen: Dozen;
+    61→  timestamp: number;
+    62→}
+    63→
+    64→interface ApiHistoryEntry {
+    65→  uniqueId: number;
+    66→  result: string;
+    67→  triggerNumber: number;
+    68→  totalNumber: number;
+    69→  isWin: boolean;
+    70→  explanation: string;
+    71→  system1Result: string;
+    72→  system2Result: string;
+    73→  system3Result: string;
+    74→  combinedResult: string;
+    75→  patternType: PatternType;
+    76→  /** Per-system WIN/MISS from backend */
+    77→  system1Win?: boolean;
+    78→  system2Win?: boolean;
+    79→  system3Win?: boolean;
+    80→  combinedWin?: boolean;
+    81→}
+    82→
+    83→interface MetaInfo {
+    84→  dominantSource: string;
+    85→  agreementLevel: number;
+    86→  entropyScore: number;
+    87→  signalQuality: number;
+    88→  bayesianConfidence: number;
+    89→  anomalyDetected: boolean;
+    90→  metaSelectedSystem: string;
+    91→  fusionWeights: Record<string, number>;
+    92→}
+    93→
+    94→interface LearningInsights {
+    95→  totalPatterns: number;
+    96→  totalMissPatterns: number;
+    97→  preventionRules: { condition: string; action: string; confidence: number; source: string }[];
+    98→  confidenceAdjustment: number;
+    99→  dozenBlacklist: number[];
+   100→  dozenBoost: number[];
+   101→}
+   102→
+   103→interface PersistentStats {
+   104→  totalSpins: number;
+   105→  totalPredictions: number;
+   106→  totalWins: number;
+   107→  totalMisses: number;
+   108→  globalWinRate: number;
+   109→  totalPatternsLearned: number;
+   110→  totalMissPatterns: number;
+   111→  bestSystem: string;
+   112→  recentWinRate: number;
+   113→}
+   114→
+   115→// =============================================================================
+   116→// Helper: Number Button
+   117→// =============================================================================
+   118→
+   119→function NumberButton({ num, onClick, disabled }: {
+   120→  num: number; onClick: (n: number) => void; disabled?: boolean;
+   121→}) {
+   122→  const isZero = num === 0;
+   123→  const isRedNum = isRed(num);
+   124→  const bgClass = isZero
+   125→    ? 'bg-green-600 hover:bg-green-700'
+   126→    : isRedNum
+   127→    ? 'bg-red-600 hover:bg-red-700'
+   128→    : 'bg-zinc-800 hover:bg-zinc-900';
+   129→
+   130→  return (
+   131→    <motion.button
+   132→      whileHover={{ scale: 1.1 }}
+   133→      whileTap={{ scale: 0.9 }}
+   134→      disabled={disabled}
+   135→      onClick={() => onClick(num)}
+   136→      className={`${bgClass} text-white font-bold rounded-lg w-9 h-9 sm:w-10 sm:h-10 text-xs sm:text-sm flex items-center justify-center transition-colors disabled:opacity-50 shadow-md`}
+   137→    >
+   138→      {num}
+   139→    </motion.button>
+   140→  );
+   141→}
+   142→
+   143→// =============================================================================
+   144→// Helper: Dozen Badge
+   145→// =============================================================================
+   146→
+   147→function DozenBadge({ dozen, size = 'sm' }: { dozen: number; size?: 'sm' | 'lg' }) {
+   148→  const colors: Record<number, string> = {
+   149→    0: 'bg-gray-500 text-white',
+   150→    1: 'bg-emerald-500 text-white',
+   151→    2: 'bg-amber-500 text-white',
+   152→    3: 'bg-rose-500 text-white',
+   153→  };
+   154→  const labels: Record<number, string> = { 0: '0', 1: 'D1', 2: 'D2', 3: 'D3' };
+   155→  const sizeClass = size === 'lg' ? 'px-3 py-1 text-sm' : 'px-2 py-0.5 text-xs';
+   156→  return (
+   157→    <span className={`inline-flex items-center justify-center rounded font-bold ${sizeClass} ${colors[dozen] || 'bg-gray-300'}`}>
+   158→      {labels[dozen]}
+   159→    </span>
+   160→  );
+   161→}
+   162→
+   163→// =============================================================================
+   164→// Helper: Stat Card
+   165→// =============================================================================
+   166→
+   167→function StatCard({ label, value, icon: Icon, color }: {
+   168→  label: string; value: string | number; icon: React.ElementType; color: string;
+   169→}) {
+   170→  return (
+   171→    <Card className="p-3 shadow-sm">
+   172→      <div className="flex items-center justify-between">
+   173→        <div className="space-y-0.5">
+   174→          <p className="text-[10px] sm:text-xs text-muted-foreground">{label}</p>
+   175→          <p className={`text-lg sm:text-2xl font-bold ${color}`}>{value}</p>
+   176→        </div>
+   177→        <Icon className={`w-4 h-4 sm:w-5 sm:h-5 ${color}`} />
+   178→      </div>
+   179→    </Card>
+   180→  );
+   181→}
+   182→
+   183→// =============================================================================
+   184→// Helper: AI System Card
+   185→// =============================================================================
+   186→
+   187→function AISystemCard({ icon: Icon, title, metric, status, statusColor }: {
+   188→  icon: React.ElementType; title: string; metric: string;
+   189→  status: string; statusColor: string;
+   190→}) {
+   191→  return (
+   192→    <Card className="p-3 shadow-sm">
+   193→      <div className="flex items-start gap-2">
+   194→        <Icon className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
+   195→        <div className="min-w-0 flex-1">
+   196→          <p className="text-xs font-semibold truncate">{title}</p>
+   197→          <p className="text-[10px] text-muted-foreground mt-0.5">{metric}</p>
+   198→          <Badge className={`text-[10px] mt-1 ${statusColor}`}>{status}</Badge>
+   199→        </div>
+   200→      </div>
+   201→    </Card>
+   202→  );
+   203→}
+   204→
+   205→// =============================================================================
+   206→// Main Page
+   207→// =============================================================================
+   208→
+   209→export default function RoulettePage() {
+   210→  // ---- State ----
+   211→  const [spins, setSpins] = useState<SpinData[]>([]);
+   212→  const [history, setHistory] = useState<ApiHistoryEntry[]>([]);
+   213→  const [prediction, setPrediction] = useState<SystemPrediction | null>(null);
+   214→  const [previousResult, setPreviousResult] = useState<PreviousResult | null>(null);
+   215→  const [stats, setStats] = useState<ApiStats>({
+   216→    system1: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   217→    system2: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   218→    system3: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   219→    combined: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   220→  });
+   221→  const [totalSpins, setTotalSpins] = useState(0);
+   222→  const [winRate, setWinRate] = useState(0);
+   223→  const [score, setScore] = useState(0);
+   224→  const [dozenDistribution, setDozenDistribution] = useState<Record<number, number>>({ 0: 0, 1: 0, 2: 0, 3: 0 });
+   225→  const [recentWinRate, setRecentWinRate] = useState(0);
+   226→  const [metaInfo, setMetaInfo] = useState<MetaInfo | null>(null);
+   227→  const [loading, setLoading] = useState(false);
+   228→  const [bulkInput, setBulkInput] = useState('');
+   229→  const [resultFlash, setResultFlash] = useState<'win' | 'loss' | null>(null);
+   230→  const [lastAddedNumber, setLastAddedNumber] = useState<number | null>(null);
+   231→  const [entropyScore, setEntropyScore] = useState(1.585);
+   232→  const [signalQuality, setSignalQuality] = useState(0.5);
+   233→  const [anomalyDetected, setAnomalyDetected] = useState(false);
+   234→  const [oscillationDetected, setOscillationDetected] = useState(false);
+   235→  const [chiSquareSignificant, setChiSquareSignificant] = useState(false);
+   236→  const [bayesianEvidence, setBayesianEvidence] = useState(0);
+   237→  const [metaBestSystem, setMetaBestSystem] = useState('combined');
+   238→  // Stable session ID — persists in localStorage so page reloads reuse the same session
+   239→  const [sessionId] = useState(() => {
+   240→    if (typeof window !== 'undefined') {
+   241→      const stored = localStorage.getItem('roulette-session-id');
+   242→      if (stored) return stored;
+   243→      const newId = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+   244→      localStorage.setItem('roulette-session-id', newId);
+   245→      return newId;
+   246→    }
+   247→    return `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+   248→  });
+   249→  const [learningInsights, setLearningInsights] = useState<LearningInsights | null>(null);
+   250→  const [persistentStats, setPersistentStats] = useState<PersistentStats | null>(null);
+   251→  const [historicalSpinsLoaded, setHistoricalSpinsLoaded] = useState(0);
+   252→  const [loadHistoryResult, setLoadHistoryResult] = useState<{ success: boolean; spinsLoaded?: number; error?: string } | null>(null);
+   253→  const [loadingHistory, setLoadingHistory] = useState(false);
+   254→  const [setupDbResult, setSetupDbResult] = useState<{ success: boolean; message?: string; error?: string; missingTables?: string[]; hint?: string } | null>(null);
+   255→  const [loadingSetupDb, setLoadingSetupDb] = useState(false);
+   256→
+   257→  // Auto-train & recovery status
+   258→  const [autoTrainStatus, setAutoTrainStatus] = useState<{
+   259→    lastPredictionVerified: boolean;
+   260→    winsThisVerification: number;
+   261→    missesThisVerification: number;
+   262→    patternMemorySaved: boolean;
+   263→    totalSpinsInEngine: number;
+   264→    xgboostAutoTrained: boolean;
+   265→    consecutiveMisses: number;
+   266→    recoveryMode: boolean;
+   267→  } | null>(null);
+   268→
+   269→  // Database health status
+   270→  const [dbHealth, setDbHealth] = useState<{
+   271→    dbFileExists: boolean;
+   272→    dbFileSize: number;
+   273→    totalSpinsInDB: number;
+   274→    totalPredictions: number;
+   275→    totalPatterns: number;
+   276→    totalMissPatterns: number;
+   277→    status: string;
+   278→  } | null>(null);
+   279→
+   280→  // XGBoost Settings State
+   281→  const [xgboostServerUrl, setXgboostServerUrl] = useState('');
+   282→  const [xgboostEnabled, setXgboostEnabled] = useState(false);
+   283→  const [xgboostStatus, setXgboostStatus] = useState<Record<string, unknown> | null>(null);
+   284→  const [xgboostTraining, setXgboostTraining] = useState(false);
+   285→  const [xgboostTrainResult, setXgboostTrainResult] = useState<{ success: boolean; accuracy?: number; error?: string; trainingSpins?: number } | null>(null);
+   286→  const [testingConnection, setTestingConnection] = useState(false);
+   287→  const [trainingSpinCount, setTrainingSpinCount] = useState<number>(0); // 0 = ALL spins
+   288→
+   289→  // Auto Play State
+   290→  const [isAutoPlaying, setIsAutoPlaying] = useState(false);
+   291→  const [autoPlayDelay, setAutoPlayDelay] = useState(1); // seconds
+   292→  const [customDelayInput, setCustomDelayInput] = useState(''); // custom delay input
+   293→  const [isBulkAutoPlaying, setIsBulkAutoPlaying] = useState(false); // bulk input sequential play
+   294→  const [bulkAutoPlayQueue, setBulkAutoPlayQueue] = useState<number[]>([]); // queue of numbers to add
+   295→  const [bulkAutoPlayProgress, setBulkAutoPlayProgress] = useState({ current: 0, total: 0 }); // progress tracking
+   296→  const [bulkDelay, setBulkDelay] = useState(1); // separate delay for bulk sequential
+   297→  const [bulkCustomDelayInput, setBulkCustomDelayInput] = useState(''); // custom delay input for bulk
+   298→  const [isBulkRunning, setIsBulkRunning] = useState(false); // Run/Off toggle for bulk sequential
+   299→
+   300→  // AdaptiveLearner & Simulation State
+   301→  const [simulationRunning, setSimulationRunning] = useState(false);
+   302→  const [simulationResult, setSimulationResult] = useState<{
+   303→    learningOn: Record<string, unknown>;
+   304→    learningOff: Record<string, unknown>;
+   305→  } | null>(null);
+   306→  const [adaptiveMetrics, setAdaptiveMetrics] = useState<Record<string, unknown> | null>(null);
+   307→
+   308→  // Feature Tracking State (for AI Features Dashboard)
+   309→  const [featureTracking, setFeatureTracking] = useState({
+   310→    autoTrainCount: 0,
+   311→    learningCount: 0,
+   312→    missLearningCount: 0,
+   313→    missAvoidCount: 0,
+   314→    confidenceCalibrations: 0,
+   315→    decayMemoryCount: 0,
+   316→    anomalyDetections: 0,
+   317→  });
+   318→
+   319→  // Load settings and DB health on mount
+   320→  useEffect(() => {
+   321→    const loadSettings = async () => {
+   322→      try {
+   323→        const res = await fetch('/api/roulette', {
+   324→          method: 'POST',
+   325→          headers: { 'Content-Type': 'application/json' },
+   326→          body: JSON.stringify({ action: 'getSettings' }),
+   327→        });
+   328→        const data = await res.json();
+   329→        if (data.success && data.settings) {
+   330→          setXgboostServerUrl(data.settings.xgboostServerUrl || '');
+   331→          setXgboostEnabled(data.settings.xgboostEnabled || false);
+   332→          if (data.xgboostStatus) setXgboostStatus(data.xgboostStatus);
+   333→        }
+   334→      } catch (err) {
+   335→        console.error('Failed to load settings:', err);
+   336→      }
+   337→    };
+   338→
+   339→    const checkDbHealth = async () => {
+   340→      try {
+   341→        const res = await fetch('/api/roulette', {
+   342→          method: 'POST',
+   343→          headers: { 'Content-Type': 'application/json' },
+   344→          body: JSON.stringify({ action: 'verifyDatabase' }),
+   345→        });
+   346→        const data = await res.json();
+   347→        if (data.success && data.health) {
+   348→          setDbHealth(data.health);
+   349→        }
+   350→      } catch (err) {
+   351→        console.error('DB health check failed:', err);
+   352→      }
+   353→    };
+   354→
+   355→    loadSettings();
+   356→    checkDbHealth();
+   357→  }, []);
+   358→
+   359→  // ---- API Call ----
+   360→  const apiCall = useCallback(async (body: Record<string, unknown>) => {
+   361→    setLoading(true);
+   362→    try {
+   363→      const res = await fetch('/api/roulette', {
+   364→        method: 'POST',
+   365→        headers: { 'Content-Type': 'application/json' },
+   366→        body: JSON.stringify({ ...body, sessionId }),
+   367→      });
+   368→      const data = await res.json();
+   369→      if (data.success || data.spins) {
+   370→        // Update all state from API response
+   371→        if (data.spins) {
+   372→          setSpins(data.spins.map((s: SpinData) => ({
+   373→            number: s.number ?? s,
+   374→            dozen: getDozen(s.number ?? s),
+   375→            timestamp: s.timestamp ?? Date.now(),
+   376→          })));
+   377→        }
+   378→        if (data.totalSpins !== undefined) setTotalSpins(data.totalSpins);
+   379→        if (data.prediction) setPrediction(data.prediction);
+   380→        if (data.history) setHistory(data.history);
+   381→        if (data.dozenDistribution) setDozenDistribution(data.dozenDistribution);
+   382→        if (data.recentWinRate !== undefined) setRecentWinRate(data.recentWinRate);
+   383→        if (data.metaInfo) setMetaInfo(data.metaInfo);
+   384→
+   385→        // Stats
+   386→        if (data.stats) {
+   387→          const s = data.stats;
+   388→          if (s.totalSpins !== undefined) setTotalSpins(s.totalSpins);
+   389→          if (s.winRate !== undefined) setWinRate(s.winRate);
+   390→          if (s.score !== undefined) setScore(s.score);
+   391→          if (s.entropy) setEntropyScore(s.entropy.recentEntropy ?? 1.585);
+   392→          if (s.anomaly) setAnomalyDetected(s.anomaly.isAnomaly ?? false);
+   393→          if (s.oscillation) setOscillationDetected(s.oscillation.detected ?? false);
+   394→          if (s.chiSquare) setChiSquareSignificant(s.chiSquare.isSignificant ?? false);
+   395→          if (s.bayesian) setBayesianEvidence(s.bayesian.evidenceCount ?? 0);
+   396→          if (s.metaLearner) setMetaBestSystem(s.metaLearner.bestSubsystem ?? 'combined');
+   397→          if (s.entropy) {
+   398→            setSignalQuality(1 - (s.entropy.recentEntropy ?? 1.585) / 1.585);
+   399→          }
+   400→        }
+   401→
+   402→        // Learning insights
+   403→        if (data.learningInsights) {
+   404→          setLearningInsights(data.learningInsights);
+   405→        }
+   406→
+   407→        // Persistent stats
+   408→        if (data.persistentStats) {
+   409→          setPersistentStats(data.persistentStats);
+   410→        }
+   411→
+   412→        // Historical spins loaded (cross-session learning)
+   413→        if (data.historicalSpinsLoaded !== undefined) {
+   414→          setHistoricalSpinsLoaded(data.historicalSpinsLoaded);
+   415→        }
+   416→
+   417→        // Auto-train status
+   418→        if (data.autoTrainStatus) {
+   419→          setAutoTrainStatus(data.autoTrainStatus);
+   420→        }
+   421→
+   422→        // Previous result — use P1 dozens (the prediction that was evaluated), NOT P2
+   423→        if (data.previousResult) {
+   424→          const pr = data.previousResult;
+   425→          // Use prevPredictionDozens from API if available (P1 = the prediction that was SHOWN)
+   426→          // Otherwise fall back to data.prediction (P2) for backward compatibility
+   427→          const p1Dozens = data.prevPredictionDozens
+   428→            ? {
+   429→                s1: data.prevPredictionDozens.system1 ?? [],
+   430→                s2: data.prevPredictionDozens.system2 ?? [],
+   431→                s3: data.prevPredictionDozens.system3 ?? [],
+   432→                combined: data.prevPredictionDozens.combined ?? [],
+   433→              }
+   434→            : data.prediction
+   435→              ? {
+   436→                  s1: data.prediction.system1?.dozens ?? [],
+   437→                  s2: data.prediction.system2?.dozens ?? [],
+   438→                  s3: data.prediction.system3?.dozens ?? [],
+   439→                  combined: data.prediction.combined?.dozens ?? [],
+   440→                }
+   441→              : { s1: [], s2: [], s3: [], combined: [] };
+   442→          const prevDozen = getDozen(pr.previousNumber ?? 0);
+   443→          setPreviousResult({
+   444→            system1: p1Dozens.s1.includes(prevDozen),
+   445→            system2: p1Dozens.s2.includes(prevDozen),
+   446→            system3: p1Dozens.s3.includes(prevDozen),
+   447→            combined: p1Dozens.combined.includes(prevDozen),
+   448→            previousNumber: pr.previousNumber ?? 0,
+   449→          });
+   450→
+   451→          setResultFlash(pr.isWin ? 'win' : 'loss');
+   452→          setTimeout(() => setResultFlash(null), 1500);
+   453→        }
+   454→
+   455→        // Compute per-system stats from history
+   456→        // BUG FIX: Use per-system WIN/MISS fields from history entries
+   457→        if (data.history && Array.isArray(data.history) && data.history.length > 0) {
+   458→          const h = data.history as ApiHistoryEntry[];
+   459→          const computeSys = (getWin: (e: ApiHistoryEntry) => boolean | undefined): SystemStats => {
+   460→            const evaluated = h.filter(e => e.result === 'WIN' || e.result === 'MISS');
+   461→            const total = evaluated.length;
+   462→            // Use per-system WIN/MISS if available, otherwise fall back to combined isWin
+   463→            const correct = evaluated.filter(e => {
+   464→              const sysWin = getWin(e);
+   465→              return sysWin !== undefined ? sysWin : e.isWin;
+   466→            }).length;
+   467→            let streak = 0;
+   468→            let bestStreak = 0;
+   469→            let current = 0;
+   470→            for (const e of [...evaluated].reverse()) {
+   471→              const sysWin = getWin(e);
+   472→              const won = sysWin !== undefined ? sysWin : e.isWin;
+   473→              if (won) { current++; bestStreak = Math.max(bestStreak, current); }
+   474→              else { current = 0; }
+   475→            }
+   476→            streak = current;
+   477→            return { total, correct, streak, bestStreak };
+   478→          };
+   479→          setStats({
+   480→            system1: computeSys(e => e.system1Win),
+   481→            system2: computeSys(e => e.system2Win),
+   482→            system3: computeSys(e => e.system3Win),
+   483→            combined: computeSys(e => e.combinedWin),
+   484→          });
+   485→          const wins = h.filter(e => e.isWin).length;
+   486→          const total = h.filter(e => e.result === 'WIN' || e.result === 'MISS').length;
+   487→          setWinRate(total > 0 ? wins / total : 0);
+   488→        }
+   489→      }
+   490→      return data;
+   491→    } catch (err) {
+   492→      console.error('API error:', err);
+   493→      return null;
+   494→    } finally {
+   495→      setLoading(false);
+   496→    }
+   497→  }, [sessionId]);
+   498→
+   499→  // ---- Actions ----
+   500→  const addSpin = useCallback((num: number) => {
+   501→    setLastAddedNumber(num);
+   502→    apiCall({ action: 'addSpin', number: num });
+   503→  }, [apiCall]);
+   504→
+   505→  const addBulkSpins = useCallback(() => {
+   506→    const nums = bulkInput.split(/[\n,\s]+/).map(s => parseInt(s.trim())).filter(n => !isNaN(n) && n >= 0 && n <= 36);
+   507→    if (nums.length === 0) return;
+   508→    // Start sequential auto-play with these numbers
+   509→    setBulkAutoPlayQueue(nums);
+   510→    setBulkAutoPlayProgress({ current: 0, total: nums.length });
+   511→    setIsBulkAutoPlaying(true);
+   512→    setIsBulkRunning(true);
+   513→  }, [bulkInput]);
+   514→
+   515→  const undo = useCallback(() => {
+   516→    apiCall({ action: 'undo' }).then(() => setPreviousResult(null));
+   517→  }, [apiCall]);
+   518→
+   519→  const stopBulkAutoPlay = useCallback(() => {
+   520→    setIsBulkAutoPlaying(false);
+   521→    setIsBulkRunning(false);
+   522→    setBulkAutoPlayQueue([]);
+   523→    setBulkAutoPlayProgress({ current: 0, total: 0 });
+   524→  }, []);
+   525→
+   526→  const clearAll = useCallback(() => {
+   527→    // Stop auto play if running
+   528→    autoPlayActiveRef.current = false;
+   529→    setIsAutoPlaying(false);
+   530→    // Stop bulk auto play if running
+   531→    stopBulkAutoPlay();
+   532→    apiCall({ action: 'clear' }).then(() => {
+   533→      setSpins([]); setHistory([]); setPrediction(null);
+   534→      setPreviousResult(null); setTotalSpins(0); setWinRate(0);
+   535→      setScore(0); setLastAddedNumber(null); setMetaInfo(null);
+   536→      setDozenDistribution({ 0: 0, 1: 0, 2: 0, 3: 0 });
+   537→      setRecentWinRate(0); setEntropyScore(1.585);
+   538→      setSignalQuality(0.5); setAnomalyDetected(false);
+   539→      setOscillationDetected(false); setChiSquareSignificant(false);
+   540→      setBayesianEvidence(0); setMetaBestSystem('combined');
+   541→      setLearningInsights(null);
+   542→      setStats({
+   543→        system1: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   544→        system2: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   545→        system3: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   546→        combined: { total: 0, correct: 0, streak: 0, bestStreak: 0 },
+   547→      });
+   548→    });
+   549→  }, [apiCall]);
+   550→
+   551→  // ---- XGBoost Settings Actions ----
+   552→  const testConnection = useCallback(async () => {
+   553→    setTestingConnection(true);
+   554→    try {
+   555→      const res = await fetch('/api/roulette', {
+   556→        method: 'POST',
+   557→        headers: { 'Content-Type': 'application/json' },
+   558→        body: JSON.stringify({ action: 'testXGBoostConnection', serverUrl: xgboostServerUrl }),
+   559→      });
+   560→      const data = await res.json();
+   561→      setXgboostStatus(data.status || null);
+   562→    } catch {
+   563→      setXgboostStatus(null);
+   564→    } finally {
+   565→      setTestingConnection(false);
+   566→    }
+   567→  }, [xgboostServerUrl]);
+   568→
+   569→  const saveSettings = useCallback(async () => {
+   570→    try {
+   571→      const res = await fetch('/api/roulette', {
+   572→        method: 'POST',
+   573→        headers: { 'Content-Type': 'application/json' },
+   574→        body: JSON.stringify({ action: 'saveSettings', xgboostServerUrl, xgboostEnabled }),
+   575→      });
+   576→      const data = await res.json();
+   577→      if (data.connectionStatus) setXgboostStatus(data.connectionStatus);
+   578→    } catch (err) {
+   579→      console.error('Save settings error:', err);
+   580→    }
+   581→  }, [xgboostServerUrl, xgboostEnabled]);
+   582→
+   583→  const loadHistory = useCallback(async () => {
+   584→    setLoadingHistory(true);
+   585→    setLoadHistoryResult(null);
+   586→    try {
+   587→      const res = await fetch('/api/roulette', {
+   588→        method: 'POST',
+   589→        headers: { 'Content-Type': 'application/json' },
+   590→        body: JSON.stringify({ action: 'loadHistory', sessionId }),
+   591→      });
+   592→      const data = await res.json();
+   593→      if (data.success) {
+   594→        setLoadHistoryResult({ success: true, spinsLoaded: data.spinsLoaded ?? data.historicalSpinsLoaded ?? 0 });
+   595→        if (data.historicalSpinsLoaded !== undefined) {
+   596→          setHistoricalSpinsLoaded(data.historicalSpinsLoaded);
+   597→        }
+   598→        // Refresh persistent stats after loading history
+   599→        if (data.persistentStats) setPersistentStats(data.persistentStats);
+   600→      } else {
+   601→        setLoadHistoryResult({ success: false, error: data.error || 'Failed to load history' });
+   602→      }
+   603→    } catch (err) {
+   604→      setLoadHistoryResult({ success: false, error: String(err) });
+   605→    } finally {
+   606→      setLoadingHistory(false);
+   607→    }
+   608→  }, [sessionId]);
+   609→
+   610→  const setupDatabase = useCallback(async () => {
+   611→    setLoadingSetupDb(true);
+   612→    setSetupDbResult(null);
+   613→    try {
+   614→      const res = await fetch('/api/roulette', {
+   615→        method: 'POST',
+   616→        headers: { 'Content-Type': 'application/json' },
+   617→        body: JSON.stringify({ action: 'setupDatabase' }),
+   618→      });
+   619→      const data = await res.json();
+   620→      setSetupDbResult({
+   621→        success: data.success,
+   622→        message: data.message,
+   623→        error: data.error,
+   624→        missingTables: data.missingTables,
+   625→        hint: data.hint,
+   626→      });
+   627→      // If setup was successful, auto-reload history
+   628→      if (data.success && data.createdTables) {
+   629→        setTimeout(() => loadHistory(), 500);
+   630→      }
+   631→    } catch (err) {
+   632→      setSetupDbResult({ success: false, error: String(err) });
+   633→    } finally {
+   634→      setLoadingSetupDb(false);
+   635→    }
+   636→  }, [loadHistory]);
+   637→
+   638→  const runSimulation = useCallback(async (numSpins: number = 10000) => {
+   639→    setSimulationRunning(true);
+   640→    setSimulationResult(null);
+   641→    try {
+   642→      const res = await fetch('/api/roulette', {
+   643→        method: 'POST',
+   644→        headers: { 'Content-Type': 'application/json' },
+   645→        body: JSON.stringify({ action: 'runSimulation', numSpins }),
+   646→      });
+   647→      const data = await res.json();
+   648→      if (data.success) {
+   649→        setSimulationResult({ learningOn: data.learningOn, learningOff: data.learningOff });
+   650→      }
+   651→    } catch (err) {
+   652→      console.error('Simulation error:', err);
+   653→    } finally {
+   654→      setSimulationRunning(false);
+   655→    }
+   656→  }, []);
+   657→
+   658→  const fetchAdaptiveMetrics = useCallback(async () => {
+   659→    try {
+   660→      const res = await fetch('/api/roulette', {
+   661→        method: 'POST',
+   662→        headers: { 'Content-Type': 'application/json' },
+   663→        body: JSON.stringify({ action: 'getAdaptiveMetrics', sessionId }),
+   664→      });
+   665→      const data = await res.json();
+   666→      if (data.success) {
+   667→        setAdaptiveMetrics(data.metrics);
+   668→      }
+   669→    } catch (err) {
+   670→      console.error('Adaptive metrics error:', err);
+   671→    }
+   672→  }, [sessionId]);
+   673→
+   674→  const trainXGBoost = useCallback(async () => {
+   675→    setXgboostTraining(true);
+   676→    setXgboostTrainResult(null);
+   677→    try {
+   678→      const res = await fetch('/api/roulette', {
+   679→        method: 'POST',
+   680→        headers: { 'Content-Type': 'application/json' },
+   681→        body: JSON.stringify({ action: 'trainXGBoost', trainingSpins: trainingSpinCount }),
+   682→      });
+   683→      const data = await res.json();
+   684→      setXgboostTrainResult(data);
+   685→      // Refresh status after training
+   686→      if (data.success) {
+   687→        const statusRes = await fetch('/api/roulette', {
+   688→          method: 'POST',
+   689→          headers: { 'Content-Type': 'application/json' },
+   690→          body: JSON.stringify({ action: 'testXGBoostConnection' }),
+   691→        });
+   692→        const statusData = await statusRes.json();
+   693→        if (statusData.status) setXgboostStatus(statusData.status);
+   694→      }
+   695→    } catch (err) {
+   696→      setXgboostTrainResult({ success: false, error: String(err) });
+   697→    } finally {
+   698→      setXgboostTraining(false);
+   699→    }
+   700→  }, [trainingSpinCount]);
+   701→
+   702→  // ---- Auto Play (Sequential — one at a time, wait for each to complete) ----
+   703→  const autoPlayActiveRef = useRef(false);
+   704→  const autoPlayDelayRef = useRef(autoPlayDelay);
+   705→  autoPlayDelayRef.current = autoPlayDelay;
+   706→  // Counter to trigger re-renders for the auto-play loop
+   707→  const [autoPlayTick, setAutoPlayTick] = useState(0);
+   708→
+   709→  const toggleAutoPlay = useCallback(() => {
+   710→    if (isAutoPlaying) {
+   711→      autoPlayActiveRef.current = false;
+   712→      setIsAutoPlaying(false);
+   713→    } else {
+   714→      autoPlayActiveRef.current = true;
+   715→      setIsAutoPlaying(true);
+   716→      setAutoPlayTick(1); // kick-start the loop
+   717→    }
+   718→  }, [isAutoPlaying]);
+   719→
+   720→  // Sequential auto-play loop: fires one spin, waits for API to return, then schedules next
+   721→  useEffect(() => {
+   722→    if (!isAutoPlaying || !autoPlayActiveRef.current) return;
+   723→
+   724→    const timeout = setTimeout(() => {
+   725→      if (!autoPlayActiveRef.current) return;
+   726→      const randomNum = Math.floor(Math.random() * 37);
+   727→      // Sequential: wait for apiCall to resolve before scheduling next
+   728→      apiCall({ action: 'addSpin', number: randomNum }).finally(() => {
+   729→        // Schedule next only if auto-play is still active
+   730→        if (autoPlayActiveRef.current) {
+   731→          setAutoPlayTick(prev => prev + 1); // trigger re-render to schedule next
+   732→        }
+   733→      });
+   734→    }, autoPlayDelay * 1000);
+   735→
+   736→    return () => clearTimeout(timeout);
+   737→  }, [isAutoPlaying, autoPlayDelay, autoPlayTick, apiCall]);
+   738→
+   739→  // ---- Bulk Auto Play Sequential ----
+   740→  useEffect(() => {
+   741→    if (!isBulkAutoPlaying || !isBulkRunning || bulkAutoPlayQueue.length === 0) return;
+   742→
+   743→    const timeout = setTimeout(() => {
+   744→      const nextNum = bulkAutoPlayQueue[0];
+   745→      apiCall({ action: 'addSpin', number: nextNum }).finally(() => {
+   746→        setBulkAutoPlayQueue(prev => prev.slice(1));
+   747→        setBulkAutoPlayProgress(prev => ({ ...prev, current: prev.current + 1 }));
+   748→      });
+   749→    }, bulkDelay * 1000);
+   750→
+   751→    return () => clearTimeout(timeout);
+   752→  }, [isBulkAutoPlaying, isBulkRunning, bulkAutoPlayQueue, bulkDelay, apiCall]);
+   753→
+   754→  // Stop bulk auto-play when queue is empty
+   755→  useEffect(() => {
+   756→    if (isBulkAutoPlaying && bulkAutoPlayQueue.length === 0) {
+   757→      setIsBulkAutoPlaying(false);
+   758→      setIsBulkRunning(false);
+   759→      setBulkInput(''); // Clear bulk input after all spins are added
+   760→    }
+   761→  }, [isBulkAutoPlaying, bulkAutoPlayQueue]);
+   762→
+   763→  // ---- Feature Tracking ----
+   764→  // Update feature tracking when stats change
+   765→  useEffect(() => {
+   766→    if (totalSpins > 0) {
+   767→      setFeatureTracking(prev => ({
+   768→        autoTrainCount: totalSpins, // Auto-trains on every spin
+   769→        learningCount: totalSpins, // All 22 systems learn from each spin
+   770→        missLearningCount: stats.combined.total - stats.combined.correct, // Tracks misses
+   771→        missAvoidCount: learningInsights?.preventionRules.length ?? prev.missAvoidCount,
+   772→        confidenceCalibrations: totalSpins >= 5 ? totalSpins : prev.confidenceCalibrations,
+   773→        decayMemoryCount: totalSpins, // Decay runs on every spin
+   774→        anomalyDetections: anomalyDetected ? prev.anomalyDetections + 1 : prev.anomalyDetections,
+   775→      }));
+   776→    }
+   777→  }, [totalSpins, anomalyDetected, stats.combined.total, stats.combined.correct, learningInsights?.preventionRules.length]);
+   778→
+   779→  // ---- Computed Values ----
+   780→  const winRatePercent = useMemo(() => (winRate * 100).toFixed(1), [winRate]);
+   781→  const aiScore = useMemo(() => score, [score]);
+   782→  const bestStreak = useMemo(() => Math.max(stats.combined.bestStreak, stats.system1.bestStreak, stats.system2.bestStreak, stats.system3.bestStreak), [stats]);
+   783→  const combinedConfidence = prediction?.combined?.confidence ?? 0;
+   784→
+   785→  const dozenColor = (d: number) =>
+   786→    d === 1 ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+   787→    : d === 2 ? 'bg-amber-100 text-amber-800 border border-amber-300'
+   788→    : d === 3 ? 'bg-rose-100 text-rose-800 border border-rose-300'
+   789→    : 'bg-gray-100 text-gray-800 border border-gray-300';
+   790→
+   791→  const dozenColorSolid = (d: number) =>
+   792→    d === 1 ? 'bg-emerald-500'
+   793→    : d === 2 ? 'bg-amber-500'
+   794→    : d === 3 ? 'bg-rose-500'
+   795→    : 'bg-gray-500';
+   796→
+   797→  const dozenLabel = (d: number) => DOZEN_LABELS[d] || `Dozen ${d}`;
+   798→
+   799→  const dozenShortLabel = (d: number) =>
+   800→    d === 1 ? '1st (1-12)'
+   801→    : d === 2 ? '2nd (13-24)'
+   802→    : d === 3 ? '3rd (25-36)'
+   803→    : 'Zero';
+   804→
+   805→  const patternTypeLabel = (pt: PatternType): string => {
+   806→    const map: Record<string, string> = {
+   807→      beem: 'BEEM', new: 'Two-Dozen', i: 'Same-Dozen', j: 'Deep4',
+   808→      k: 'Markov', ll: 'Pattern L', m: 'Pattern M', n: 'Pattern N',
+   809→      o: 'Pattern O', p: 'Pattern P', q: 'Pattern Q', r: 'Pattern R',
+   810→      s: 'Pattern S', wait: 'Waiting', 'hot-streak': 'Hot Streak',
+   811→      'cold-streak': 'Cold Streak', 'ai-learned': 'AI Learned',
+   812→      'gap-last': 'Gap (Last)', 'gap-secondary': 'Gap (Secondary)',
+   813→      'recurring-override': 'Recurring', 'critical-recovery': 'Recovery',
+   814→      'critical-gap': 'Critical Gap', bayesian: 'Bayesian',
+   815→      'entropy-filtered': 'Entropy', 'meta-selected': 'Meta',
+   816→      oscillation: 'Oscillation', 'chi-squared': 'Chi-Square',
+   817→      'ensemble-fusion': 'Fusion',
+   818→    };
+   819→    return map[pt] || pt;
+   820→  };
+   821→
+   822→  const totalDozenSpins = useMemo(() => {
+   823→    return (dozenDistribution[1] || 0) + (dozenDistribution[2] || 0) + (dozenDistribution[3] || 0);
+   824→  }, [dozenDistribution]);
+   825→
+   826→  // ---- Render ----
+   827→  return (
+   828→    <div className="min-h-screen flex flex-col bg-gradient-to-br from-slate-50 via-white to-slate-100 text-gray-900">
+   829→      {/* Flash Overlay */}
+   830→      <AnimatePresence>
+   831→        {resultFlash && (
+   832→          <motion.div
+   833→            initial={{ opacity: 0 }}
+   834→            animate={{ opacity: 0.15 }}
+   835→            exit={{ opacity: 0 }}
+   836→            transition={{ duration: 1.5 }}
+   837→            className={`fixed inset-0 z-40 pointer-events-none ${resultFlash === 'win' ? 'bg-green-500' : 'bg-red-500'}`}
+   838→          />
+   839→        )}
+   840→      </AnimatePresence>
+   841→
+   842→      {/* ===================== HEADER ===================== */}
+   843→      <header className="border-b backdrop-blur-xl sticky top-0 z-50 bg-white/80 border-gray-200">
+   844→        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+   845→          <div className="flex items-center gap-3">
+   846→            <div className="w-10 h-10 rounded-xl flex items-center justify-center shadow-lg bg-gradient-to-br from-emerald-500 to-amber-500">
+   847→              <Crown className="w-6 h-6 text-white" />
+   848→            </div>
+   849→            <div>
+   850→              <h1 className="text-lg font-bold bg-gradient-to-r from-emerald-600 to-amber-600 bg-clip-text text-transparent">
+   851→                Roulette AI Predictor v6.0
+   852→              </h1>
+   853→              <p className="text-[11px] text-gray-500 hidden sm:block">
+   854→                Auto-Train • 22 AI + AdaptiveLearner • Miss Avoid • Exploration
+   855→              </p>
+   856→            </div>
+   857→          </div>
+   858→          <div className="flex items-center gap-2 flex-wrap">
+   859→            <Badge className="text-xs bg-emerald-100 text-emerald-700 border border-emerald-200">
+   860→              <Zap className="w-3 h-3 mr-1" />AI Active
+   861→            </Badge>
+   862→            <Badge className="text-xs bg-amber-100 text-amber-700 border border-amber-200">
+   863→              <Brain className="w-3 h-3 mr-1" />22 Systems
+   864→            </Badge>
+   865→            <Badge className={`text-xs border ${dbHealth?.status === 'healthy' ? 'bg-green-100 text-green-700 border-green-200' : 'bg-red-100 text-red-700 border-red-200'}`}>
+   866→              <Database className="w-3 h-3 mr-1" />{dbHealth ? `DB: ${dbHealth.totalSpinsInDB} spins` : 'DB: Checking...'}
+   867→            </Badge>
+   868→            <Badge className="text-xs bg-orange-100 text-orange-700 border border-orange-200">
+   869→              <Zap className="w-3 h-3 mr-1" />XGBoost
+   870→            </Badge>
+   871→            {autoTrainStatus?.recoveryMode && (
+   872→              <Badge className="text-xs bg-red-100 text-red-700 border border-red-200 animate-pulse">
+   873→                <AlertCircle className="w-3 h-3 mr-1" />RECOVERY ({autoTrainStatus.consecutiveMisses} misses)
+   874→              </Badge>
+   875→            )}
+   876→            {historicalSpinsLoaded > 0 && (
+   877→              <Badge className="text-xs bg-teal-100 text-teal-700 border border-teal-200">
+   878→                <Link2 className="w-3 h-3 mr-1" />{historicalSpinsLoaded} from history
+   879→              </Badge>
+   880→            )}
+   881→          </div>
+   882→        </div>
+   883→      </header>
+   884→
+   885→      {/* ===================== MAIN ===================== */}
+   886→      <main className="flex-1 max-w-6xl mx-auto w-full px-4 py-4 space-y-4">
+   887→
+   888→        {/* ---- Top Stats Bar ---- */}
+   889→        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+   890→          <StatCard label="Total Spins" value={totalSpins} icon={Activity} color="text-emerald-600" />
+   891→          <StatCard
+   892→            label="Win Rate"
+   893→            value={`${winRatePercent}%`}
+   894→            icon={Target}
+   895→            color={parseFloat(winRatePercent) >= 66.6 ? 'text-emerald-600' : parseFloat(winRatePercent) >= 50 ? 'text-amber-600' : 'text-rose-600'}
+   896→          />
+   897→          <StatCard
+   898→            label="AI Score"
+   899→            value={aiScore > 0 ? `+${aiScore}` : `${aiScore}`}
+   900→            icon={Brain}
+   901→            color={aiScore > 0 ? 'text-emerald-600' : aiScore < 0 ? 'text-rose-600' : 'text-gray-500'}
+   902→          />
+   903→          <StatCard label="Best Streak" value={bestStreak} icon={Flame} color="text-amber-600" />
+   904→        </div>
+   905→
+   906→        {/* Cross-Session Memory Indicator + Auto-Train Status */}
+   907→        {(historicalSpinsLoaded > 0 || autoTrainStatus) && (
+   908→          <motion.div
+   909→            initial={{ opacity: 0, y: -10 }}
+   910→            animate={{ opacity: 1, y: 0 }}
+   911→            className="flex flex-wrap items-center gap-2 px-3 py-2 rounded-lg bg-teal-50 border border-teal-200"
+   912→          >
+   913→            <Database className="w-4 h-4 text-teal-600 shrink-0" />
+   914→            {historicalSpinsLoaded > 0 && (
+   915→              <span className="text-xs text-teal-700 font-medium">
+   916→                Cross-Session: {historicalSpinsLoaded} spins loaded
+   917→              </span>
+   918→            )}
+   919→            {autoTrainStatus && (
+   920→              <>
+   921→                <span className="text-xs text-teal-600 mx-1">|</span>
+   922→                <span className="text-xs text-teal-700 font-medium">
+   923→                  Auto-Train: {autoTrainStatus.patternMemorySaved ? '✅ Saved' : '⏳ Pending'}
+   924→                </span>
+   925→                {autoTrainStatus.consecutiveMisses > 0 && (
+   926→                  <Badge className={`text-[10px] ${autoTrainStatus.recoveryMode ? 'bg-red-100 text-red-700 border border-red-300' : 'bg-amber-100 text-amber-700 border border-amber-300'}`}>
+   927→                    {autoTrainStatus.recoveryMode ? `🔴 Recovery (${autoTrainStatus.consecutiveMisses} misses)` : `⚠️ ${autoTrainStatus.consecutiveMisses} misses`}
+   928→                  </Badge>
+   929→                )}
+   930→                {dbHealth && (
+   931→                  <Badge className={`text-[10px] ${dbHealth.status === 'healthy' ? 'bg-green-100 text-green-700 border border-green-300' : 'bg-red-100 text-red-700 border border-red-300'}`}>
+   932→                    💾 DB: {dbHealth.totalSpinsInDB} spins
+   933→                  </Badge>
+   934→                )}
+   935→              </>
+   936→            )}
+   937→          </motion.div>
+   938→        )}
+   939→
+   940→        {/* ===== AI FEATURES STATUS DASHBOARD ===== */}
+   941→        <Card className="border-2 border-emerald-200 shadow-md bg-gradient-to-r from-emerald-50/50 to-amber-50/50">
+   942→          <CardHeader className="pb-2 pt-4 px-4">
+   943→            <CardTitle className="text-sm flex items-center gap-2">
+   944→              <Sparkles className="w-4 h-4 text-emerald-600" />
+   945→              AI Features — সক্রিয় আছে কিনা চেক করুন
+   946→              <Badge className="text-[10px] bg-emerald-100 text-emerald-700 border border-emerald-300 ml-auto">
+   947→                {totalSpins > 0 ? '7/7 Active' : 'Waiting for spins'}
+   948→              </Badge>
+   949→            </CardTitle>
+   950→            <CardDescription className="text-xs">প্রতিটা ফিচার রিয়েল-টাইমে ট্র্যাক হয়</CardDescription>
+   951→          </CardHeader>
+   952→          <CardContent className="px-4 pb-4">
+   953→            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+   954→              {[
+   955→                {
+   956→                  name: 'Auto Training',
+   957→                  bn: 'প্রতিটা স্পিন যোগ হলে স্বয়ংক্রিয়ভাবে ট্রেইন হয়',
+   958→                  icon: Zap,
+   959→                  active: totalSpins > 0,
+   960→                  detail: `${featureTracking.autoTrainCount} স্পিনে ট্রেইন হয়েছে`,
+   961→                  color: 'emerald',
+   962→                  saved: '✅ DB-তে সেভ',
+   963→                },
+   964→                {
+   965→                  name: 'Adaptive Learning',
+   966→                  bn: '২২ AI + AdaptiveLearner প্রতি স্পিন থেকে শেখে, miss এ penalty বাড়ে',
+   967→                  icon: Brain,
+   968→                  active: totalSpins > 0,
+   969→                  detail: `${featureTracking.learningCount} স্পিন থেকে শিখেছে`,
+   970→                  color: 'amber',
+   971→                  saved: '✅ প্রগ্রেসিভ penalty',
+   972→                },
+   973→                {
+   974→                  name: 'Miss Learning',
+   975→                  bn: 'ভুল প্রেডিকশন হলে কোন প্যাটার্নে ভুল হলো সেটা মনে রাখে',
+   976→                  icon: AlertCircle,
+   977→                  active: featureTracking.missLearningCount > 0 || totalSpins > 0,
+   978→                  detail: featureTracking.missLearningCount > 0 ? `${featureTracking.missLearningCount}টি মিস থেকে শিখেছে` : 'ডাটা জমা হচ্ছে...',
+   979→                  color: 'rose',
+   980→                  saved: '✅ DB-তে সেভ',
+   981→                },
+   982→                {
+   983→                  name: 'Miss Avoid + Prevention',
+   984→                  bn: 'একই সিচুয়েশনে ভুল প্যাটার্ন এড়িয়ে চলে + prevention rule স্কোরিং',
+   985→                  icon: ShieldCheck,
+   986→                  active: (learningInsights?.preventionRules.length ?? 0) > 0 || totalSpins > 3,
+   987→                  detail: `${featureTracking.missAvoidCount}টি prevention rule সক্রিয়`,
+   988→                  color: 'orange',
+   989→                  saved: '✅ স্কোরিংয়ে কাজ করে',
+   990→                },
+   991→                {
+   992→                  name: 'Confidence Calibration',
+   993→                  bn: 'যেসব AI বেশি miss করে তাদের confidence কমায়, miss streak এ cap',
+   994→                  icon: Gauge,
+   995→                  active: totalSpins >= 5,
+   996→                  detail: featureTracking.confidenceCalibrations > 0 ? `${featureTracking.confidenceCalibrations} বার ক্যালিব্রেশন` : '5+ স্পিন লাগবে',
+   997→                  color: 'purple',
+   998→                  saved: '✅ 3+ miss → cap 0.5',
+   999→                },
+  1000→                {
+  1001→                  name: 'Decay Memory',
+  1002→                  bn: 'পুরনো miss গুলোর প্রভাব ধীরে ধীরে কমে, useless patterns মুছে ফেলে',
+  1003→                  icon: Timer,
+  1004→                  active: totalSpins > 0,
+  1005→                  detail: `Half-life: ~35 স্পিন (0.98×)`,
+  1006→                  color: 'teal',
+  1007→                  saved: '✅ প্রতি 10 স্পিনে',
+  1008→                },
+  1009→                {
+  1010→                  name: 'Exploration (ε-greedy)',
+  1011→                  bn: 'কখনো ভিন্ন প্রেডিকশন ট্রাই করে — miss বেশি হলে explore বাড়ে',
+  1012→                  icon: Activity,
+  1013→                  active: totalSpins >= 3,
+  1014→                  detail: `ε = adaptive (2%-15%)`,
+  1015→                  color: 'red',
+  1016→                  saved: '✅ স্বয়ংক্রিয়',
+  1017→                },
+  1018→              ].map((feature, idx) => {
+  1019→                const Icon = feature.icon;
+  1020→                const colorMap: Record<string, { bg: string; text: string; border: string; icon: string }> = {
+  1021→                  emerald: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200', icon: 'text-emerald-500' },
+  1022→                  amber: { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200', icon: 'text-amber-500' },
+  1023→                  rose: { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200', icon: 'text-rose-500' },
+  1024→                  orange: { bg: 'bg-orange-50', text: 'text-orange-700', border: 'border-orange-200', icon: 'text-orange-500' },
+  1025→                  purple: { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200', icon: 'text-purple-500' },
+  1026→                  teal: { bg: 'bg-teal-50', text: 'text-teal-700', border: 'border-teal-200', icon: 'text-teal-500' },
+  1027→                  red: { bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-200', icon: 'text-red-500' },
+  1028→                };
+  1029→                const c = colorMap[feature.color] || colorMap.emerald;
+  1030→                return (
+  1031→                  <motion.div
+  1032→                    key={idx}
+  1033→                    initial={{ opacity: 0, x: -10 }}
+  1034→                    animate={{ opacity: 1, x: 0 }}
+  1035→                    transition={{ delay: idx * 0.05 }}
+  1036→                    className={`flex items-start gap-2.5 p-2.5 rounded-lg border ${c.bg} ${c.border}`}
+  1037→                  >
+  1038→                    <Icon className={`w-4 h-4 mt-0.5 shrink-0 ${feature.active ? c.icon : 'text-gray-300'}`} />
+  1039→                    <div className="flex-1 min-w-0">
+  1040→                      <div className="flex items-center gap-1.5">
+  1041→                        <span className={`text-xs font-bold ${feature.active ? c.text : 'text-gray-400'}`}>{feature.name}</span>
+  1042→                        {feature.active ? (
+  1043→                          <CheckCircle2 className="w-3 h-3 text-emerald-500 shrink-0" />
+  1044→                        ) : (
+  1045→                          <Minus className="w-3 h-3 text-gray-300 shrink-0" />
+  1046→                        )}
+  1047→                      </div>
+  1048→                      <p className="text-[10px] text-gray-600 mt-0.5">{feature.bn}</p>
+  1049→                      <div className="flex items-center gap-2 mt-1">
+  1050→                        <span className="text-[9px] text-gray-500">{feature.detail}</span>
+  1051→                        <span className="text-[9px] text-emerald-600 font-medium">{feature.saved}</span>
+  1052→                      </div>
+  1053→                    </div>
+  1054→                  </motion.div>
+  1055→                );
+  1056→              })}
+  1057→            </div>
+  1058→
+  1059→            {/* Feature Summary Table */}
+  1060→            <div className="mt-3 overflow-x-auto">
+  1061→              <table className="w-full text-[10px] border border-gray-200 rounded-lg overflow-hidden">
+  1062→                <thead>
+  1063→                  <tr className="bg-gray-100">
+  1064→                    <th className="py-1.5 px-2 text-left font-bold text-gray-600">ফিচার</th>
+  1065→                    <th className="py-1.5 px-2 text-left font-bold text-gray-600">কি হচ্ছে</th>
+  1066→                    <th className="py-1.5 px-2 text-center font-bold text-gray-600">মনে রাখে?</th>
+  1067→                  </tr>
+  1068→                </thead>
+  1069→                <tbody>
+  1070→                  {[
+  1071→                    ['Auto-Train', 'প্রতি স্পিনেই ইঞ্জিন ট্রেইন হয়', '✅ DB-তে সেভ'],
+  1072→                    ['Adaptive Learn', 'প্রতি স্পিনে online learn, penalty/boost', '✅ নিজেই adjust করে'],
+  1073→                    ['Miss Tracking', 'কোন প্যাটার্নে মিস হলো সেটা রেকর্ড', '✅ DB-তে সেভ'],
+  1074→                    ['Miss Avoid', 'prevention rule দিয়ে স্কোরিংয়ে penalty', '✅ সাথে সাথে কাজ করে'],
+  1075→                    ['Recovery Mode', '2+ miss এ learner override করে', '✅ AdaptiveRecovery'],
+  1076→                    ['Exploration', 'ε-greedy: miss বেশি → explore বাড়ে', '✅ স্বয়ংক্রিয় 2%-15%'],
+  1077→                    ['Root Cause', 'useless features মুছে ফেলে (20%< accuracy)', '✅ প্রতি 100 স্পিনে'],
+  1078→                  ].map((row, idx) => (
+  1079→                    <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-gray-50'}>
+  1080→                      <td className="py-1 px-2 font-bold text-gray-700">{row[0]}</td>
+  1081→                      <td className="py-1 px-2 text-gray-600">{row[1]}</td>
+  1082→                      <td className="py-1 px-2 text-center text-emerald-600 font-medium">{row[2]}</td>
+  1083→                    </tr>
+  1084→                  ))}
+  1085→                </tbody>
+  1086→              </table>
+  1087→            </div>
+  1088→          </CardContent>
+  1089→        </Card>
+  1090→
+  1091→        {/* ---- Main Grid ---- */}
+  1092→        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+  1093→
+  1094→          {/* ========== LEFT COLUMN (5 cols) ========== */}
+  1095→          <div className="lg:col-span-5 space-y-4">
+  1096→
+  1097→            {/* Number Input Card */}
+  1098→            <Card className="border-gray-200 shadow-sm">
+  1099→              <CardHeader className="pb-2 pt-4 px-4">
+  1100→                <CardTitle className="text-sm flex items-center gap-2">
+  1101→                  <Target className="w-4 h-4 text-emerald-600" />
+  1102→                  Enter Roulette Number
+  1103→                </CardTitle>
+  1104→                <CardDescription className="text-xs text-gray-500">Click a number or use bulk input</CardDescription>
+  1105→              </CardHeader>
+  1106→              <CardContent className="px-4 pb-4">
+  1107→                <div className="flex flex-wrap gap-1.5 justify-center">
+  1108→                  <NumberButton num={0} onClick={addSpin} disabled={loading} />
+  1109→                  {Array.from({ length: 36 }, (_, i) => i + 1).map(num => (
+  1110→                    <NumberButton key={num} num={num} onClick={addSpin} disabled={loading} />
+  1111→                  ))}
+  1112→                </div>
+  1113→                <Separator className="my-3" />
+  1114→                <div className="space-y-2">
+  1115→                  <label className="text-xs text-gray-500 font-medium">Bulk Input (comma or newline separated)</label>
+  1116→                  <Textarea
+  1117→                    placeholder="e.g., 5, 14, 23, 32, 7, 19"
+  1118→                    value={bulkInput}
+  1119→                    onChange={e => setBulkInput(e.target.value)}
+  1120→                    className="bg-gray-50 border-gray-200 text-sm" rows={2}
+  1121→                    disabled={isBulkAutoPlaying}
+  1122→                  />
+  1123→
+  1124→                  {/* Bulk Sequential Delay Control */}
+  1125→                  <div className="flex items-center justify-between bg-gray-50 border border-gray-200 rounded-lg px-3 py-2">
+  1126→                    <label className="text-xs text-gray-500 font-medium flex items-center gap-1.5">
+  1127→                      <Timer className="w-3 h-3" />
+  1128→                      Bulk Delay
+  1129→                    </label>
+  1130→                    <div className="flex items-center gap-1 flex-wrap">
+  1131→                      {[0.5, 1, 2, 3, 5].map(d => (
+  1132→                        <button
+  1133→                          key={d}
+  1134→                          onClick={() => { setBulkDelay(d); setBulkCustomDelayInput(''); }}
+  1135→                          disabled={isBulkAutoPlaying}
+  1136→                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold transition-all ${
+  1137→                            bulkDelay === d && !bulkCustomDelayInput
+  1138→                              ? 'bg-emerald-500 text-white'
+  1139→                              : 'bg-white text-gray-500 hover:bg-emerald-50'
+  1140→                          } disabled:opacity-50`}
+  1141→                        >
+  1142→                          {d}s
+  1143→                        </button>
+  1144→                      ))}
+  1145→                      <div className="flex items-center gap-0.5">
+  1146→                        <input
+  1147→                          type="number"
+  1148→                          min="0.1"
+  1149→                          max="60"
+  1150→                          step="0.1"
+  1151→                          value={bulkCustomDelayInput}
+  1152→                          onChange={e => {
+  1153→                            const val = e.target.value;
+  1154→                            setBulkCustomDelayInput(val);
+  1155→                            const num = parseFloat(val);
+  1156→                            if (!isNaN(num) && num > 0) {
+  1157→                              setBulkDelay(num);
+  1158→                            }
+  1159→                          }}
+  1160→                          disabled={isBulkAutoPlaying}
+  1161→                          placeholder="custom"
+  1162→                          className="w-12 px-1 py-0.5 rounded text-[9px] font-bold border border-gray-200 bg-white text-gray-700 focus:border-emerald-400 focus:outline-none disabled:opacity-50"
+  1163→                        />
+  1164→                        <span className="text-[9px] text-gray-400">s</span>
+  1165→                      </div>
+  1166→                    </div>
+  1167→                  </div>
+  1168→
+  1169→                  <div className="flex gap-2">
+  1170→                    {/* Run/Off Toggle Button */}
+  1171→                    {isBulkAutoPlaying ? (
+  1172→                      <Button
+  1173→                        onClick={stopBulkAutoPlay}
+  1174→                        className="flex-1 bg-rose-600 hover:bg-rose-700 text-white"
+  1175→                        size="sm"
+  1176→                      >
+  1177→                        <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin mr-1" />
+  1178→                        Stop ({bulkAutoPlayProgress.current}/{bulkAutoPlayProgress.total})
+  1179→                      </Button>
+  1180→                    ) : (
+  1181→                      <Button
+  1182→                        onClick={addBulkSpins}
+  1183→                        disabled={loading || !bulkInput.trim()}
+  1184→                        className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+  1185→                        size="sm"
+  1186→                      >
+  1187→                        <Upload className="w-3 h-3 mr-1" />Add All (Sequential) — {bulkDelay}s delay
+  1188→                      </Button>
+  1189→                    )}
+  1190→                    <Button onClick={undo} disabled={loading || totalSpins === 0} variant="outline" size="sm" className="border-gray-300">
+  1191→                      <RotateCcw className="w-3 h-3 mr-1" />Undo
+  1192→                    </Button>
+  1193→                    <Button onClick={clearAll} disabled={loading || totalSpins === 0} variant="outline" size="sm" className="border-red-300 text-red-600 hover:bg-red-50">
+  1194→                      <Trash2 className="w-3 h-3 mr-1" />Clear
+  1195→                    </Button>
+  1196→                  </div>
+  1197→
+  1198→                  {/* Bulk Auto Play Progress */}
+  1199→                  {isBulkAutoPlaying && (
+  1200→                    <motion.div
+  1201→                      initial={{ opacity: 0, height: 0 }}
+  1202→                      animate={{ opacity: 1, height: 'auto' }}
+  1203→                      className="bg-emerald-50 border border-emerald-200 rounded-lg p-3 space-y-2"
+  1204→                    >
+  1205→                      <div className="flex items-center gap-2">
+  1206→                        <div className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse" />
+  1207→                        <span className="text-[10px] text-emerald-700 font-medium">
+  1208→                          বাল্ক স্পিন চলছে... {bulkAutoPlayProgress.current}/{bulkAutoPlayProgress.total} (প্রতি {bulkDelay}s)
+  1209→                        </span>
+  1210→                      </div>
+  1211→                      <Progress value={(bulkAutoPlayProgress.current / bulkAutoPlayProgress.total) * 100} className="h-1.5" />
+  1212→                      <div className="flex items-center justify-between">
+  1213→                        <span className="text-[9px] text-emerald-600">
+  1214→                          বাকি: {bulkAutoPlayQueue.length} স্পিন | প্রতিটিতে AI Training হচ্ছে
+  1215→                        </span>
+  1216→                        <Button
+  1217→                          onClick={stopBulkAutoPlay}
+  1218→                          variant="outline"
+  1219→                          size="sm"
+  1220→                          className="h-5 text-[9px] border-red-300 text-red-600 hover:bg-red-50"
+  1221→                        >
+  1222→                          Stop
+  1223→                        </Button>
+  1224→                      </div>
+  1225→                    </motion.div>
+  1226→                  )}
+  1227→
+  1228→                  {/* Auto Play Controls */}
+  1229→                  <Separator className="my-2" />
+  1230→                  <div className="space-y-2">
+  1231→                    <div className="flex items-center justify-between">
+  1232→                      <label className="text-xs text-gray-500 font-medium flex items-center gap-1.5">
+  1233→                        <Timer className="w-3 h-3" />
+  1234→                        Auto Play
+  1235→                      </label>
+  1236→                      <div className="flex items-center gap-2">
+  1237→                        <span className="text-[10px] text-gray-400">Delay:</span>
+  1238→                        <div className="flex items-center gap-1 flex-wrap">
+  1239→                          {[0.5, 1, 2, 3, 5].map(d => (
+  1240→                            <button
+  1241→                              key={d}
+  1242→                              onClick={() => { setAutoPlayDelay(d); setCustomDelayInput(''); }}
+  1243→                              className={`px-1.5 py-0.5 rounded text-[9px] font-bold transition-all ${
+  1244→                                autoPlayDelay === d && !customDelayInput
+  1245→                                  ? 'bg-emerald-500 text-white'
+  1246→                                  : 'bg-gray-100 text-gray-500 hover:bg-emerald-50'
+  1247→                              }`}
+  1248→                            >
+  1249→                              {d}s
+  1250→                            </button>
+  1251→                          ))}
+  1252→                          <div className="flex items-center gap-0.5">
+  1253→                            <input
+  1254→                              type="number"
+  1255→                              min="0.1"
+  1256→                              max="60"
+  1257→                              step="0.1"
+  1258→                              value={customDelayInput}
+  1259→                              onChange={e => {
+  1260→                                const val = e.target.value;
+  1261→                                setCustomDelayInput(val);
+  1262→                                const num = parseFloat(val);
+  1263→                                if (!isNaN(num) && num > 0) {
+  1264→                                  setAutoPlayDelay(num);
+  1265→                                }
+  1266→                              }}
+  1267→                              placeholder="custom"
+  1268→                              className="w-12 px-1 py-0.5 rounded text-[9px] font-bold border border-gray-200 bg-white text-gray-700 focus:border-emerald-400 focus:outline-none"
+  1269→                            />
+  1270→                            <span className="text-[9px] text-gray-400">s</span>
+  1271→                          </div>
+  1272→                        </div>
+  1273→                      </div>
+  1274→                    </div>
+  1275→                    <Button
+  1276→                      onClick={toggleAutoPlay}
+  1277→                      disabled={loading || isBulkAutoPlaying}
+  1278→                      className={`w-full text-white ${isAutoPlaying ? 'bg-rose-600 hover:bg-rose-700' : 'bg-amber-600 hover:bg-amber-700'}`}
+  1279→                      size="sm"
+  1280→                    >
+  1281→                      {isAutoPlaying ? (
+  1282→                        <>
+  1283→                          <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin mr-1" />
+  1284→                          Stop Auto Play
+  1285→                        </>
+  1286→                      ) : (
+  1287→                        <>
+  1288→                          <Zap className="w-3 h-3 mr-1" />
+  1289→                          Auto Play ({autoPlayDelay}s delay)
+  1290→                        </>
+  1291→                      )}
+  1292→                    </Button>
+  1293→                    {isAutoPlaying && (
+  1294→                      <motion.div
+  1295→                        initial={{ opacity: 0, height: 0 }}
+  1296→                        animate={{ opacity: 1, height: 'auto' }}
+  1297→                        className="bg-amber-50 border border-amber-200 rounded-lg p-2 flex items-center gap-2"
+  1298→                      >
+  1299→                        <div className="w-2 h-2 bg-amber-500 rounded-full animate-pulse" />
+  1300→                        <span className="text-[10px] text-amber-700 font-medium">
+  1301→                          র্যান্ডম স্পিন চলছে... প্রতি {autoPlayDelay} সেকেন্ডে একটি নম্বর যোগ হচ্ছে
+  1302→                        </span>
+  1303→                      </motion.div>
+  1304→                    )}
+  1305→                  </div>
+  1306→                </div>
+  1307→              </CardContent>
+  1308→            </Card>
+  1309→
+  1310→            {/* Last Added Number */}
+  1311→            <AnimatePresence mode="wait">
+  1312→              {lastAddedNumber !== null && (
+  1313→                <motion.div
+  1314→                  key={lastAddedNumber}
+  1315→                  initial={{ scale: 0.5, opacity: 0 }}
+  1316→                  animate={{ scale: 1, opacity: 1 }}
+  1317→                  exit={{ scale: 0.5, opacity: 0 }}
+  1318→                  className="flex items-center justify-center gap-2 py-1"
+  1319→                >
+  1320→                  <span className="text-xs text-gray-400">Last entered:</span>
+  1321→                  <motion.div
+  1322→                    initial={{ rotateY: 0 }}
+  1323→                    animate={{ rotateY: 360 }}
+  1324→                    transition={{ duration: 0.5 }}
+  1325→                    className={`w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shadow-lg ${
+  1326→                      lastAddedNumber === 0 ? 'bg-green-600' : isRed(lastAddedNumber) ? 'bg-red-600' : 'bg-zinc-800'
+  1327→                    }`}
+  1328→                  >
+  1329→                    {lastAddedNumber}
+  1330→                  </motion.div>
+  1331→                  <DozenBadge dozen={getDozen(lastAddedNumber)} />
+  1332→                </motion.div>
+  1333→              )}
+  1334→            </AnimatePresence>
+  1335→          </div>
+  1336→
+  1337→          {/* ========== RIGHT COLUMN (7 cols) ========== */}
+  1338→          <div className="lg:col-span-7 space-y-4">
+  1339→
+  1340→            {/* ---- AI Combined Prediction Card ---- */}
+  1341→            <AnimatePresence mode="wait">
+  1342→              <motion.div key={prediction?.patternKey || 'none'} layout>
+  1343→                <Card className={`shadow-md border-2 overflow-hidden relative ${
+  1344→                  previousResult
+  1345→                    ? previousResult.combined ? 'border-emerald-400' : 'border-rose-400'
+  1346→                    : prediction ? 'border-emerald-300' : 'border-gray-200'
+  1347→                }`}>
+  1348→                  <div className="absolute inset-0 bg-gradient-to-r from-emerald-500/5 via-transparent to-amber-500/5" />
+  1349→                  <CardHeader className="pb-2 pt-4 px-4 relative">
+  1350→                    <CardTitle className="text-base flex items-center gap-2">
+  1351→                      <Sparkles className="w-4 h-4 text-emerald-600" />
+  1352→                      AI Combined Prediction
+  1353→                      {prediction && (
+  1354→                        <Badge variant="outline" className="text-[10px] border-gray-300 ml-auto">
+  1355→                          {patternTypeLabel(prediction.patternType)}
+  1356→                        </Badge>
+  1357→                      )}
+  1358→                    </CardTitle>
+  1359→                  </CardHeader>
+  1360→                  <CardContent className="relative pb-4 px-4">
+  1361→                    {prediction ? (
+  1362→                      <div className="space-y-3">
+  1363→                        {/* Predicted Dozens */}
+  1364→                        <div className="flex items-center gap-3 flex-wrap">
+  1365→                          {prediction.combined.dozens.map(d => (
+  1366→                            <motion.div
+  1367→                              key={d}
+  1368→                              initial={{ scale: 0.8, opacity: 0 }}
+  1369→                              animate={{ scale: 1, opacity: 1 }}
+  1370→                              className={`px-5 py-2.5 rounded-xl text-base font-bold shadow-lg ${dozenColor(d)}`}
+  1371→                            >
+  1372→                              {dozenShortLabel(d)}
+  1373→                            </motion.div>
+  1374→                          ))}
+  1375→                        </div>
+  1376→
+  1377→                        {/* Confidence Progress */}
+  1378→                        <div className="space-y-1">
+  1379→                          <div className="flex items-center justify-between text-xs">
+  1380→                            <span className="text-gray-500">Confidence</span>
+  1381→                            <span className={`font-bold ${
+  1382→                              combinedConfidence >= 0.7 ? 'text-emerald-600'
+  1383→                              : combinedConfidence >= 0.5 ? 'text-amber-600'
+  1384→                              : 'text-gray-500'
+  1385→                            }`}>
+  1386→                              {(combinedConfidence * 100).toFixed(0)}%
+  1387→                            </span>
+  1388→                          </div>
+  1389→                          <Progress value={combinedConfidence * 100} className="h-2" />
+  1390→                        </div>
+  1391→
+  1392→                        {/* Pattern + Previous Result */}
+  1393→                        <div className="flex items-center gap-2 flex-wrap">
+  1394→                          <Badge className="text-xs bg-emerald-100 text-emerald-700 border border-emerald-200">
+  1395→                            {formatPrediction(prediction.combined.dozens)}
+  1396→                          </Badge>
+  1397→                          {prediction.combined.source && (
+  1398→                            <Badge variant="outline" className="text-[10px] border-gray-300">
+  1399→                              Source: {prediction.combined.source}
+  1400→                            </Badge>
+  1401→                          )}
+  1402→                          {previousResult && (
+  1403→                            <motion.div
+  1404→                              initial={{ scale: 0 }}
+  1405→                              animate={{ scale: 1 }}
+  1406→                              className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+  1407→                                previousResult.combined
+  1408→                                  ? 'bg-emerald-500 text-white'
+  1409→                                  : 'bg-rose-500 text-white'
+  1410→                              }`}
+  1411→                            >
+  1412→                              {previousResult.combined ? 'WIN' : 'MISS'}
+  1413→                            </motion.div>
+  1414→                          )}
+  1415→                        </div>
+  1416→
+  1417→                        {/* Meta Info Section */}
+  1418→                        {metaInfo && (
+  1419→                          <div className="bg-gray-50 rounded-lg p-3 space-y-2">
+  1420→                            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Meta Analysis</p>
+  1421→                            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+  1422→                              <div className="flex justify-between">
+  1423→                                <span className="text-gray-500">Dominant Source</span>
+  1424→                                <span className="font-medium">{metaInfo.dominantSource}</span>
+  1425→                              </div>
+  1426→                              <div className="flex justify-between">
+  1427→                                <span className="text-gray-500">Agreement</span>
+  1428→                                <span className="font-medium">{(metaInfo.agreementLevel * 100).toFixed(0)}%</span>
+  1429→                              </div>
+  1430→                              <div className="flex justify-between">
+  1431→                                <span className="text-gray-500">Entropy</span>
+  1432→                                <span className="font-medium">{metaInfo.entropyScore.toFixed(3)}</span>
+  1433→                              </div>
+  1434→                              <div className="flex justify-between">
+  1435→                                <span className="text-gray-500">Signal Quality</span>
+  1436→                                <span className="font-medium">{(metaInfo.signalQuality * 100).toFixed(0)}%</span>
+  1437→                              </div>
+  1438→                              <div className="flex justify-between">
+  1439→                                <span className="text-gray-500">Bayesian Conf.</span>
+  1440→                                <span className="font-medium">{(metaInfo.bayesianConfidence * 100).toFixed(0)}%</span>
+  1441→                              </div>
+  1442→                              <div className="flex justify-between">
+  1443→                                <span className="text-gray-500">Meta System</span>
+  1444→                                <span className="font-medium">{metaInfo.metaSelectedSystem}</span>
+  1445→                              </div>
+  1446→                            </div>
+  1447→                            {metaInfo.anomalyDetected && (
+  1448→                              <div className="mt-1">
+  1449→                                <Badge className="text-[10px] bg-rose-100 text-rose-700 border border-rose-200">
+  1450→                                  <AlertCircle className="w-3 h-3 mr-1" />Anomaly Detected
+  1451→                                </Badge>
+  1452→                              </div>
+  1453→                            )}
+  1454→                          </div>
+  1455→                        )}
+  1456→                      </div>
+  1457→                    ) : (
+  1458→                      <div className="flex items-center justify-center py-8 text-gray-400">
+  1459→                        <div className="text-center">
+  1460→                          <Target className="w-12 h-12 mx-auto mb-2 opacity-30" />
+  1461→                          <p className="text-sm">Enter at least 3 numbers to get AI predictions</p>
+  1462→                          <p className="text-xs text-gray-300 mt-1">The 19 AI systems will activate after pattern detection</p>
+  1463→                        </div>
+  1464→                      </div>
+  1465→                    )}
+  1466→                  </CardContent>
+  1467→                </Card>
+  1468→              </motion.div>
+  1469→            </AnimatePresence>
+  1470→
+  1471→            {/* ---- 3 System Prediction Cards ---- */}
+  1472→            <div className="grid grid-cols-3 gap-2 sm:gap-3">
+  1473→              {([
+  1474→                { key: 'system1', label: 'System 1', pred: prediction?.system1, prevWin: previousResult?.system1, color: 'emerald', bgColor: 'bg-emerald-50 border-emerald-200', badgeColor: 'bg-emerald-500', progressColor: '[&>div]:bg-emerald-500' },
+  1475→                { key: 'system2', label: 'System 2', pred: prediction?.system2, prevWin: previousResult?.system2, color: 'amber', bgColor: 'bg-amber-50 border-amber-200', badgeColor: 'bg-amber-500', progressColor: '[&>div]:bg-amber-500' },
+  1476→                { key: 'system3', label: 'System 3', pred: prediction?.system3, prevWin: previousResult?.system3, color: 'rose', bgColor: 'bg-rose-50 border-rose-200', badgeColor: 'bg-rose-500', progressColor: '[&>div]:bg-rose-500' },
+  1477→              ] as const).map(sys => (
+  1478→                <Card key={sys.key} className={`border shadow-sm ${sys.bgColor}`}>
+  1479→                  <CardContent className="p-3 space-y-2">
+  1480→                    <div className="flex items-center justify-between">
+  1481→                      <span className={`text-xs font-bold text-${sys.color}-700`}>{sys.label}</span>
+  1482→                      {sys.prevWin !== undefined && (
+  1483→                        <motion.span
+  1484→                          initial={{ scale: 0 }}
+  1485→                          animate={{ scale: 1 }}
+  1486→                          className={`w-5 h-5 rounded-full flex items-center justify-center ${sys.prevWin ? 'bg-emerald-500' : 'bg-rose-500'}`}
+  1487→                        >
+  1488→                          {sys.prevWin ? <CheckCircle2 className="w-3 h-3 text-white" /> : <XCircle className="w-3 h-3 text-white" />}
+  1489→                        </motion.span>
+  1490→                      )}
+  1491→                    </div>
+  1492→                    {sys.pred ? (
+  1493→                      <>
+  1494→                        <div className="flex gap-1 flex-wrap">
+  1495→                          {sys.pred.dozens.map(d => (
+  1496→                            <DozenBadge key={d} dozen={d} size="sm" />
+  1497→                          ))}
+  1498→                        </div>
+  1499→                        <Progress value={sys.pred.confidence * 100} className={`h-1.5 ${sys.progressColor}`} />
+  1500→                        <div className="flex items-center justify-between">
+  1501→                          <Badge variant="outline" className="text-[9px] border-gray-300 px-1">
+  1502→                            {patternTypeLabel(sys.pred.patternType)}
+  1503→                          </Badge>
+  1504→                          <span className="text-[10px] font-bold text-gray-500">{(sys.pred.confidence * 100).toFixed(0)}%</span>
+  1505→                        </div>
+  1506→                      </>
+  1507→                    ) : (
+  1508→                      <div className="text-center py-3">
+  1509→                        <Minus className="w-4 h-4 mx-auto text-gray-300" />
+  1510→                        <p className="text-[10px] text-gray-400 mt-1">Waiting</p>
+  1511→                      </div>
+  1512→                    )}
+  1513→                  </CardContent>
+  1514→                </Card>
+  1515→              ))}
+  1516→            </div>
+  1517→          </div>
+  1518→        </div>
+  1519→
+  1520→        {/* ===================== BOTTOM TABS ===================== */}
+  1521→        <Tabs defaultValue="history" className="w-full">
+  1522→          <TabsList className="grid w-full grid-cols-6">
+  1523→            <TabsTrigger value="history" className="text-xs sm:text-sm">
+  1524→              <History className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+  1525→              History
+  1526→            </TabsTrigger>
+  1527→            <TabsTrigger value="statistics" className="text-xs sm:text-sm">
+  1528→              <BarChart3 className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+  1529→              Statistics
+  1530→            </TabsTrigger>
+  1531→            <TabsTrigger value="systems" className="text-xs sm:text-sm">
+  1532→              <Brain className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+  1533→              AI Systems
+  1534→            </TabsTrigger>
+  1535→            <TabsTrigger value="learning" className="text-xs sm:text-sm">
+  1536→              <Lightbulb className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+  1537→              Learning
+  1538→            </TabsTrigger>
+  1539→            <TabsTrigger value="settings" className="text-xs sm:text-sm">
+  1540→              <Settings className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+  1541→              Settings
+  1542→            </TabsTrigger>
+  1543→            <TabsTrigger value="simulation" className="text-xs sm:text-sm">
+  1544→              <Activity className="w-3 h-3 sm:w-4 sm:h-4 mr-1 sm:mr-2" />
+  1545→              Simulation
+  1546→            </TabsTrigger>
+  1547→          </TabsList>
+  1548→
+  1549→          {/* ---- HISTORY TAB ---- */}
+  1550→          <TabsContent value="history" className="space-y-4">
+  1551→            {/* Recent Spins Visual */}
+  1552→            {spins.length > 0 && (
+  1553→              <Card className="border-gray-200 shadow-sm">
+  1554→                <CardHeader className="pb-2 pt-4 px-4">
+  1555→                  <CardTitle className="text-sm">Recent Spins</CardTitle>
+  1556→                  <CardDescription className="text-xs">Last 16 numbers</CardDescription>
+  1557→                </CardHeader>
+  1558→                <CardContent className="px-4 pb-4">
+  1559→                  <div className="flex flex-wrap gap-2">
+  1560→                    {spins.slice(-16).reverse().map((spin, idx) => {
+  1561→                      const num = spin.number;
+  1562→                      return (
+  1563→                        <motion.div
+  1564→                          key={`${num}-${idx}`}
+  1565→                          initial={{ scale: 0 }}
+  1566→                          animate={{ scale: 1 }}
+  1567→                          transition={{ delay: idx * 0.03 }}
+  1568→                          className="flex flex-col items-center gap-0.5"
+  1569→                        >
+  1570→                          <div className={`w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shadow-md ${
+  1571→                            num === 0 ? 'bg-green-600' : isRed(num) ? 'bg-red-600' : 'bg-zinc-800'
+  1572→                          }`}>
+  1573→                            {num}
+  1574→                          </div>
+  1575→                          <DozenBadge dozen={getDozen(num)} />
+  1576→                        </motion.div>
+  1577→                      );
+  1578→                    })}
+  1579→                  </div>
+  1580→                </CardContent>
+  1581→              </Card>
+  1582→            )}
+  1583→
+  1584→            {/* Prediction History Table */}
+  1585→            <Card className="border-gray-200 shadow-sm">
+  1586→              <CardHeader className="pb-2 pt-4 px-4">
+  1587→                <div className="flex items-center justify-between">
+  1588→                  <div>
+  1589→                    <CardTitle className="text-sm flex items-center gap-2">
+  1590→                      <History className="w-4 h-4 text-emerald-600" />
+  1591→                      Prediction History
+  1592→                    </CardTitle>
+  1593→                    <CardDescription className="text-xs">WIN / MISS tracking</CardDescription>
+  1594→                  </div>
+  1595→                  <Badge variant="outline" className="border-emerald-300 text-emerald-600 text-xs">
+  1596→                    Total: {history.length}
+  1597→                  </Badge>
+  1598→                </div>
+  1599→              </CardHeader>
+  1600→              <CardContent className="px-4 pb-4">
+  1601→                {history.length === 0 ? (
+  1602→                  <div className="text-center py-8 text-gray-500 text-sm">
+  1603→                    Enter numbers to see prediction history
+  1604→                  </div>
+  1605→                ) : (
+  1606→                  <ScrollArea className="max-h-96">
+  1607→                    <table className="w-full text-sm">
+  1608→                      <thead className="sticky top-0 bg-white z-10">
+  1609→                        <tr className="border-b border-gray-200">
+  1610→                          <th className="text-left py-2 px-2 text-gray-500 font-medium text-xs w-10">#</th>
+  1611→                          <th className="text-left py-2 px-2 text-gray-500 font-medium text-xs">Result</th>
+  1612→                          <th className="text-center py-2 px-2 text-gray-500 font-medium text-xs w-14">Trig</th>
+  1613→                          <th className="text-center py-2 px-2 text-gray-500 font-medium text-xs w-14">Total</th>
+  1614→                          <th className="text-left py-2 px-2 text-gray-500 font-medium text-xs">Explanation</th>
+  1615→                        </tr>
+  1616→                      </thead>
+  1617→                      <tbody>
+  1618→                        {[...history].reverse().map((entry) => {
+  1619→                          const rowBg = entry.isWin ? 'bg-emerald-50' : 'bg-rose-50';
+  1620→                          return (
+  1621→                            <motion.tr
+  1622→                              key={entry.uniqueId}
+  1623→                              initial={{ opacity: 0, x: -10 }}
+  1624→                              animate={{ opacity: 1, x: 0 }}
+  1625→                              className={`border-b border-gray-100 ${rowBg}`}
+  1626→                            >
+  1627→                              <td className="py-1.5 px-2 text-xs font-medium text-gray-600">{entry.uniqueId}</td>
+  1628→                              <td className="py-1.5 px-2">
+  1629→                                <span className="inline-flex items-center gap-1 text-xs font-bold">
+  1630→                                  {entry.isWin ? (
+  1631→                                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+  1632→                                  ) : (
+  1633→                                    <XCircle className="w-3 h-3 text-rose-600" />
+  1634→                                  )}
+  1635→                                  <span className={entry.isWin ? 'text-emerald-700' : 'text-rose-700'}>
+  1636→                                    {entry.result}
+  1637→                                  </span>
+  1638→                                </span>
+  1639→                              </td>
+  1640→                              <td className="text-center py-1.5 px-2">
+  1641→                                <span className={`inline-flex items-center justify-center w-7 h-7 rounded-full text-xs font-bold text-white ${
+  1642→                                  entry.triggerNumber === 0 ? 'bg-green-700' : isRed(entry.triggerNumber) ? 'bg-red-700' : 'bg-zinc-700'
+  1643→                                }`}>
+  1644→                                  {entry.triggerNumber}
+  1645→                                </span>
+  1646→                              </td>
+  1647→                              <td className="text-center py-1.5 px-2 text-xs text-gray-500">{entry.totalNumber}</td>
+  1648→                              <td className="py-1.5 px-2 text-xs text-gray-600 truncate max-w-[200px]">{entry.explanation}</td>
+  1649→                            </motion.tr>
+  1650→                          );
+  1651→                        })}
+  1652→                      </tbody>
+  1653→                    </table>
+  1654→                  </ScrollArea>
+  1655→                )}
+  1656→              </CardContent>
+  1657→            </Card>
+  1658→          </TabsContent>
+  1659→
+  1660→          {/* ---- STATISTICS TAB ---- */}
+  1661→          <TabsContent value="statistics" className="space-y-4">
+  1662→            {/* All-Time Persistent Stats */}
+  1663→            {persistentStats && (
+  1664→              <Card className="border-teal-200 shadow-sm">
+  1665→                <CardHeader className="pb-2 pt-4 px-4">
+  1666→                  <CardTitle className="text-sm flex items-center gap-2">
+  1667→                    <Trophy className="w-4 h-4 text-teal-600" />
+  1668→                    All-Time Statistics
+  1669→                    <Badge className="text-[10px] bg-teal-100 text-teal-700 border border-teal-300 ml-auto">
+  1670→                      Persistent
+  1671→                    </Badge>
+  1672→                  </CardTitle>
+  1673→                  <CardDescription className="text-xs">Cumulative statistics across all sessions — saved to database</CardDescription>
+  1674→                </CardHeader>
+  1675→                <CardContent className="px-4 pb-4">
+  1676→                  <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+  1677→                    <div className="bg-teal-50 rounded-lg p-2 text-center">
+  1678→                      <p className="text-lg font-bold text-teal-700">{persistentStats.totalSpins}</p>
+  1679→                      <p className="text-[9px] text-teal-600">Total Spins</p>
+  1680→                    </div>
+  1681→                    <div className="bg-emerald-50 rounded-lg p-2 text-center">
+  1682→                      <p className="text-lg font-bold text-emerald-700">{persistentStats.totalPredictions}</p>
+  1683→                      <p className="text-[9px] text-emerald-600">Total Predictions</p>
+  1684→                    </div>
+  1685→                    <div className="bg-amber-50 rounded-lg p-2 text-center">
+  1686→                      <p className="text-lg font-bold text-amber-700">{(persistentStats.globalWinRate * 100).toFixed(1)}%</p>
+  1687→                      <p className="text-[9px] text-amber-600">Global Win Rate</p>
+  1688→                    </div>
+  1689→                    <div className="bg-purple-50 rounded-lg p-2 text-center">
+  1690→                      <p className="text-lg font-bold text-purple-700">{persistentStats.totalPatternsLearned}</p>
+  1691→                      <p className="text-[9px] text-purple-600">Patterns Learned</p>
+  1692→                    </div>
+  1693→                    <div className="bg-orange-50 rounded-lg p-2 text-center">
+  1694→                      <p className="text-lg font-bold text-orange-700">{persistentStats.totalMissPatterns}</p>
+  1695→                      <p className="text-[9px] text-orange-600">Miss Patterns</p>
+  1696→                    </div>
+  1697→                    <div className="bg-rose-50 rounded-lg p-2 text-center">
+  1698→                      <p className="text-sm font-bold text-rose-700">{persistentStats.bestSystem || '—'}</p>
+  1699→                      <p className="text-[9px] text-rose-600">Best System</p>
+  1700→                    </div>
+  1701→                  </div>
+  1702→                  {historicalSpinsLoaded > 0 && (
+  1703→                    <div className="mt-2 flex items-center gap-2 bg-teal-50 rounded-md p-2">
+  1704→                      <Timer className="w-3 h-3 text-teal-600 shrink-0" />
+  1705→                      <span className="text-[10px] text-teal-700">
+  1706→                        Includes {historicalSpinsLoaded} historical spins loaded from previous sessions
+  1707→                      </span>
+  1708→                    </div>
+  1709→                  )}
+  1710→                </CardContent>
+  1711→              </Card>
+  1712→            )}
+  1713→
+  1714→            {/* Dozen Distribution */}
+  1715→            <Card className="border-gray-200 shadow-sm">
+  1716→              <CardHeader className="pb-2 pt-4 px-4">
+  1717→                <CardTitle className="text-sm flex items-center gap-2">
+  1718→                  <BarChart3 className="w-4 h-4 text-emerald-600" />
+  1719→                  Dozen Distribution
+  1720→                </CardTitle>
+  1721→              </CardHeader>
+  1722→              <CardContent className="px-4 pb-4 space-y-3">
+  1723→                {[1, 2, 3].map(d => {
+  1724→                  const count = dozenDistribution[d] || 0;
+  1725→                  const pct = totalDozenSpins > 0 ? (count / totalDozenSpins) * 100 : 0;
+  1726→                  return (
+  1727→                    <div key={d} className="space-y-1">
+  1728→                      <div className="flex items-center justify-between text-xs">
+  1729→                        <span className="font-medium">
+  1730→                          <DozenBadge dozen={d} size="sm" />
+  1731→                          <span className="ml-2 text-gray-600">{dozenLabel(d)}</span>
+  1732→                        </span>
+  1733→                        <span className="text-gray-500">{count} ({pct.toFixed(1)}%)</span>
+  1734→                      </div>
+  1735→                      <div className="relative h-3 bg-gray-100 rounded-full overflow-hidden">
+  1736→                        <motion.div
+  1737→                          initial={{ width: 0 }}
+  1738→                          animate={{ width: `${pct}%` }}
+  1739→                          transition={{ duration: 0.5, ease: 'easeOut' }}
+  1740→                          className={`absolute inset-y-0 left-0 rounded-full ${dozenColorSolid(d)}`}
+  1741→                        />
+  1742→                      </div>
+  1743→                    </div>
+  1744→                  );
+  1745→                })}
+  1746→              </CardContent>
+  1747→            </Card>
+  1748→
+  1749→            {/* AI Accuracy Target */}
+  1750→            <Card className="border-gray-200 shadow-sm">
+  1751→              <CardHeader className="pb-2 pt-4 px-4">
+  1752→                <CardTitle className="text-sm flex items-center gap-2">
+  1753→                  <Target className="w-4 h-4 text-amber-600" />
+  1754→                  AI Accuracy Target
+  1755→                </CardTitle>
+  1756→              </CardHeader>
+  1757→              <CardContent className="px-4 pb-4">
+  1758→                <div className="flex items-center justify-center py-4">
+  1759→                  <div className="text-center">
+  1760→                    <motion.p
+  1761→                      key={winRatePercent}
+  1762→                      initial={{ scale: 0.8 }}
+  1763→                      animate={{ scale: 1 }}
+  1764→                      className={`text-5xl font-black ${
+  1765→                        parseFloat(winRatePercent) >= 66.6 ? 'text-emerald-600'
+  1766→                        : parseFloat(winRatePercent) >= 50 ? 'text-amber-600'
+  1767→                        : 'text-rose-600'
+  1768→                      }`}
+  1769→                    >
+  1770→                      {winRatePercent}%
+  1771→                    </motion.p>
+  1772→                    <p className="text-xs text-gray-500 mt-2">Target: 66.6%+ (2-dozen coverage)</p>
+  1773→                    <div className="mt-3 flex items-center justify-center gap-4 text-xs">
+  1774→                      <span className="text-emerald-600 font-medium">
+  1775→                        <CheckCircle2 className="w-3 h-3 inline mr-1" />
+  1776→                        {stats.combined.correct} Wins
+  1777→                      </span>
+  1778→                      <span className="text-rose-600 font-medium">
+  1779→                        <XCircle className="w-3 h-3 inline mr-1" />
+  1780→                        {stats.combined.total - stats.combined.correct} Losses
+  1781→                      </span>
+  1782→                    </div>
+  1783→                  </div>
+  1784→                </div>
+  1785→              </CardContent>
+  1786→            </Card>
+  1787→
+  1788→            {/* System Comparison */}
+  1789→            <Card className="border-gray-200 shadow-sm">
+  1790→              <CardHeader className="pb-2 pt-4 px-4">
+  1791→                <CardTitle className="text-sm flex items-center gap-2">
+  1792→                  <Gauge className="w-4 h-4 text-emerald-600" />
+  1793→                  System Comparison
+  1794→                </CardTitle>
+  1795→              </CardHeader>
+  1796→              <CardContent className="px-4 pb-4">
+  1797→                <ScrollArea className="max-h-64">
+  1798→                  <table className="w-full text-sm">
+  1799→                    <thead className="sticky top-0 bg-white">
+  1800→                      <tr className="border-b border-gray-200">
+  1801→                        <th className="text-left py-2 px-2 text-xs font-medium text-gray-500">System</th>
+  1802→                        <th className="text-center py-2 px-2 text-xs font-medium text-gray-500">Total</th>
+  1803→                        <th className="text-center py-2 px-2 text-xs font-medium text-gray-500">Correct</th>
+  1804→                        <th className="text-center py-2 px-2 text-xs font-medium text-gray-500">Win Rate</th>
+  1805→                        <th className="text-center py-2 px-2 text-xs font-medium text-gray-500">Streak</th>
+  1806→                        <th className="text-center py-2 px-2 text-xs font-medium text-gray-500">Best</th>
+  1807→                      </tr>
+  1808→                    </thead>
+  1809→                    <tbody>
+  1810→                      {([
+  1811→                        { name: 'Combined', stat: stats.combined, color: 'bg-emerald-500' },
+  1812→                        { name: 'System 1', stat: stats.system1, color: 'bg-emerald-400' },
+  1813→                        { name: 'System 2', stat: stats.system2, color: 'bg-amber-400' },
+  1814→                        { name: 'System 3', stat: stats.system3, color: 'bg-rose-400' },
+  1815→                      ]).map(row => (
+  1816→                        <tr key={row.name} className="border-b border-gray-100">
+  1817→                          <td className="py-2 px-2 text-xs font-medium">
+  1818→                            <span className={`inline-block w-2 h-2 rounded-full ${row.color} mr-1.5`} />
+  1819→                            {row.name}
+  1820→                          </td>
+  1821→                          <td className="text-center py-2 px-2 text-xs">{row.stat.total}</td>
+  1822→                          <td className="text-center py-2 px-2 text-xs">{row.stat.correct}</td>
+  1823→                          <td className="text-center py-2 px-2 text-xs font-bold">
+  1824→                            {row.stat.total > 0 ? ((row.stat.correct / row.stat.total) * 100).toFixed(1) + '%' : '—'}
+  1825→                          </td>
+  1826→                          <td className="text-center py-2 px-2 text-xs">{row.stat.streak}</td>
+  1827→                          <td className="text-center py-2 px-2 text-xs font-medium text-amber-600">{row.stat.bestStreak}</td>
+  1828→                        </tr>
+  1829→                      ))}
+  1830→                    </tbody>
+  1831→                  </table>
+  1832→                </ScrollArea>
+  1833→              </CardContent>
+  1834→            </Card>
+  1835→          </TabsContent>
+  1836→
+  1837→          {/* ---- AI SYSTEMS TAB ---- */}
+  1838→          <TabsContent value="systems" className="space-y-4">
+  1839→            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+  1840→              {/* Bayesian Engine */}
+  1841→              <AISystemCard
+  1842→                icon={Brain}
+  1843→                title="Bayesian Engine"
+  1844→                metric={`Evidence: ${bayesianEvidence} observations`}
+  1845→                status={bayesianEvidence >= 5 ? 'Active' : 'Warming Up'}
+  1846→                statusColor={bayesianEvidence >= 5 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}
+  1847→              />
+  1848→              {/* Markov Chain */}
+  1849→              <AISystemCard
+  1850→                icon={Waves}
+  1851→                title="Markov Chain"
+  1852→                metric={`${totalSpins} transitions tracked`}
+  1853→                status={totalSpins >= 3 ? 'Active' : 'Waiting'}
+  1854→                statusColor={totalSpins >= 3 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}
+  1855→              />
+  1856→              {/* Gap Analyzer */}
+  1857→              <AISystemCard
+  1858→                icon={Filter}
+  1859→                title="Gap Analyzer"
+  1860→                metric={`Coldest: D${[1,2,3].sort((a,b) => (dozenDistribution[b]||0) - (dozenDistribution[a]||0))[2] || '-'}`}
+  1861→                status={totalSpins >= 5 ? 'Active' : 'Waiting'}
+  1862→                statusColor={totalSpins >= 5 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}
+  1863→              />
+  1864→              {/* Oscillation Detector */}
+  1865→              <AISystemCard
+  1866→                icon={Activity}
+  1867→                title="Oscillation Detector"
+  1868→                metric="AB/ABA/ABAB patterns"
+  1869→                status={oscillationDetected ? 'Detected' : 'Scanning'}
+  1870→                statusColor={oscillationDetected ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100 text-gray-500'}
+  1871→              />
+  1872→              {/* Chi-Square */}
+  1873→              <AISystemCard
+  1874→                icon={BarChart3}
+  1875→                title="Chi-Square Test"
+  1876→                metric="Goodness of fit analysis"
+  1877→                status={chiSquareSignificant ? 'Significant' : 'Normal'}
+  1878→                statusColor={chiSquareSignificant ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-500'}
+  1879→              />
+  1880→              {/* Entropy */}
+  1881→              <AISystemCard
+  1882→                icon={Eye}
+  1883→                title="Entropy Analyzer"
+  1884→                metric={`Score: ${entropyScore.toFixed(3)} bits`}
+  1885→                status={
+  1886→                  entropyScore < 1.1 ? 'Low Noise'
+  1887→                  : entropyScore < 1.4 ? 'Medium'
+  1888→                  : 'High Noise'
+  1889→                }
+  1890→                statusColor={
+  1891→                  entropyScore < 1.1 ? 'bg-emerald-100 text-emerald-700'
+  1892→                  : entropyScore < 1.4 ? 'bg-amber-100 text-amber-700'
+  1893→                  : 'bg-rose-100 text-rose-700'
+  1894→                }
+  1895→              />
+  1896→              {/* Meta-Learner */}
+  1897→              <AISystemCard
+  1898→                icon={Sparkles}
+  1899→                title="Meta-Learner"
+  1900→                metric={`Best: ${metaBestSystem}`}
+  1901→                status={totalSpins >= 10 ? 'Learning' : 'Collecting'}
+  1902→                statusColor={totalSpins >= 10 ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}
+  1903→              />
+  1904→              {/* Anomaly Detector */}
+  1905→              <AISystemCard
+  1906→                icon={AlertCircle}
+  1907→                title="Anomaly Detector"
+  1908→                metric="Performance monitoring"
+  1909→                status={anomalyDetected ? 'ANOMALY' : 'Normal'}
+  1910→                statusColor={anomalyDetected ? 'bg-rose-100 text-rose-700' : 'bg-emerald-100 text-emerald-700'}
+  1911→              />
+  1912→            </div>
+  1913→
+  1914→            {/* Additional System Info */}
+  1915→            <Card className="border-gray-200 shadow-sm">
+  1916→              <CardHeader className="pb-2 pt-4 px-4">
+  1917→                <CardTitle className="text-sm flex items-center gap-2">
+  1918→                  <Shield className="w-4 h-4 text-emerald-600" />
+  1919→                  All 19 Active Systems
+  1920→                </CardTitle>
+  1921→                <CardDescription className="text-xs">Complete AI prediction subsystem list</CardDescription>
+  1922→              </CardHeader>
+  1923→              <CardContent className="px-4 pb-4">
+  1924→                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+  1925→                  {[
+  1926→                    { name: 'BEEM Pattern System', active: true },
+  1927→                    { name: 'Two-Dozen Pattern', active: true },
+  1928→                    { name: 'Same-Dozen Pattern', active: true },
+  1929→                    { name: 'Deep4 Pattern System', active: true },
+  1930→                    { name: '1st Order Markov Chain', active: totalSpins >= 2 },
+  1931→                    { name: '2nd Order Markov Chain', active: totalSpins >= 3 },
+  1932→                    { name: 'Bayesian Inference', active: bayesianEvidence >= 5 },
+  1933→                    { name: 'Gap Analysis Engine', active: totalSpins >= 3 },
+  1934→                    { name: 'Streak Detection', active: totalSpins >= 3 },
+  1935→                    { name: 'Oscillation Detector', active: totalSpins >= 4 },
+  1936→                    { name: 'Chi-Square Test', active: totalSpins >= 10 },
+  1937→                    { name: 'Meta-Learner', active: totalSpins >= 5 },
+  1938→                    { name: 'Ensemble Fusion (Borda)', active: totalSpins >= 3 },
+  1939→                    { name: 'Entropy Filter', active: totalSpins >= 3 },
+  1940→                    { name: 'Confidence Calibrator', active: totalSpins >= 5 },
+  1941→                    { name: 'Anomaly Detector', active: totalSpins >= 10 },
+  1942→                    { name: 'Noise Reduction Filter', active: totalSpins >= 5 },
+  1943→                    { name: 'EMA Weights', active: totalSpins >= 2 },
+  1944→                    { name: 'Recovery Mode', active: totalSpins >= 3 },
+  1945→                  ].map((sys, idx) => (
+  1946→                    <div key={idx} className="flex items-center gap-2 py-1 px-2 rounded text-xs">
+  1947→                      <span className={`w-2 h-2 rounded-full shrink-0 ${sys.active ? 'bg-emerald-500' : 'bg-gray-300'}`} />
+  1948→                      <span className={sys.active ? 'text-gray-700 font-medium' : 'text-gray-400'}>
+  1949→                        {sys.name}
+  1950→                      </span>
+  1951→                      {sys.active ? (
+  1952→                        <CheckCircle2 className="w-3 h-3 text-emerald-500 ml-auto shrink-0" />
+  1953→                      ) : (
+  1954→                        <Minus className="w-3 h-3 text-gray-300 ml-auto shrink-0" />
+  1955→                      )}
+  1956→                    </div>
+  1957→                  ))}
+  1958→                </div>
+  1959→              </CardContent>
+  1960→            </Card>
+  1961→          </TabsContent>
+  1962→
+  1963→          {/* ---- LEARNING TAB ---- */}
+  1964→          <TabsContent value="learning" className="space-y-4">
+  1965→            {/* Session vs Database Comparison */}
+  1966→            <Card className="border-teal-200 shadow-sm">
+  1967→              <CardHeader className="pb-2 pt-4 px-4">
+  1968→                <CardTitle className="text-sm flex items-center gap-2">
+  1969→                  <Link2 className="w-4 h-4 text-teal-600" />
+  1970→                  Session vs Database Comparison
+  1971→                  {historicalSpinsLoaded > 0 && (
+  1972→                    <Badge className="text-[10px] bg-teal-100 text-teal-700 border border-teal-300 ml-auto">
+  1973→                      Cross-Session Learning Active
+  1974→                    </Badge>
+  1975→                  )}
+  1976→                </CardTitle>
+  1977→                <CardDescription className="text-xs">Compare current session data with all-time database totals</CardDescription>
+  1978→              </CardHeader>
+  1979→              <CardContent className="px-4 pb-4">
+  1980→                <div className="grid grid-cols-2 gap-4">
+  1981→                  {/* Session Column */}
+  1982→                  <div className="space-y-2">
+  1983→                    <div className="text-center">
+  1984→                      <Badge className="text-[10px] bg-emerald-100 text-emerald-700 border border-emerald-200">
+  1985→                        Current Session
+  1986→                      </Badge>
+  1987→                    </div>
+  1988→                    <div className="bg-emerald-50 rounded-lg p-3 text-center">
+  1989→                      <p className="text-2xl font-bold text-emerald-700">{totalSpins}</p>
+  1990→                      <p className="text-[10px] text-emerald-600">Session Spins</p>
+  1991→                    </div>
+  1992→                    <div className="bg-emerald-50 rounded-lg p-2 text-center">
+  1993→                      <p className="text-sm font-bold text-emerald-700">{stats.combined.total}</p>
+  1994→                      <p className="text-[10px] text-emerald-600">Session Predictions</p>
+  1995→                    </div>
+  1996→                    <div className="bg-emerald-50 rounded-lg p-2 text-center">
+  1997→                      <p className="text-sm font-bold text-emerald-700">{stats.combined.correct}</p>
+  1998→                      <p className="text-[10px] text-emerald-600">Session Wins</p>
+  1999→                    </div>
+  2000→                    <div className="bg-emerald-50 rounded-lg p-2 text-center">
+
+[showing lines 1-2000 of 2899; use offset=2001 with limit to continue reading]

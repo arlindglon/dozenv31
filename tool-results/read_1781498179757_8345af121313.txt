@@ -1,0 +1,1136 @@
+     1→// =============================================================================
+     2→// Supabase Database Service — Vercel-compatible persistence
+     3→// =============================================================================
+     4→// This service replaces the Prisma/SQLite db-service on Vercel.
+     5→// It uses the Supabase REST API (via @supabase/supabase-js) to store data
+     6→// in PostgreSQL, which is Vercel-compatible (no local filesystem needed).
+     7→//
+     8→// IMPORTANT: Table and column names use snake_case to match the actual
+     9→// Supabase PostgreSQL schema. PostgreSQL unquoted identifiers are lowercased,
+    10→// and the tables were created with snake_case naming convention.
+    11→// =============================================================================
+    12→
+    13→import { createClient, SupabaseClient } from '@supabase/supabase-js';
+    14→
+    15→// =============================================================================
+    16→// Supabase Client Singleton
+    17→// =============================================================================
+    18→
+    19→let supabaseClient: SupabaseClient | null = null;
+    20→
+    21→// Cache whether tables exist to avoid hammering Supabase when tables are missing
+    22→let tablesAvailable: boolean | null = null;
+    23→let tablesCheckTime = 0;
+    24→const TABLES_CHECK_INTERVAL = 30000; // Re-check every 30 seconds
+    25→
+    26→function getSupabase(): SupabaseClient {
+    27→  if (supabaseClient) return supabaseClient;
+    28→
+    29→  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    30→  const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    31→
+    32→  if (!supabaseUrl || !supabaseKey) {
+    33→    throw new Error('Supabase credentials not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY in .env');
+    34→  }
+    35→
+    36→  supabaseClient = createClient(supabaseUrl, supabaseKey, {
+    37→    db: { schema: 'public' },
+    38→    global: {
+    39→      headers: {},
+    40→    },
+    41→  });
+    42→  return supabaseClient;
+    43→}
+    44→
+    45→/** Check if Supabase tables are available (cached for 30s) */
+    46→export async function areTablesAvailable(): Promise<boolean> {
+    47→  const now = Date.now();
+    48→  if (tablesAvailable !== null && (now - tablesCheckTime) < TABLES_CHECK_INTERVAL) {
+    49→    return tablesAvailable;
+    50→  }
+    51→  try {
+    52→    const sb = getSupabase();
+    53→    const { error } = await sb.from('spins').select('id').limit(1).abortSignal(AbortSignal.timeout(5000));
+    54→    if (error && (error.message.includes('does not exist') || error.message.includes('schema cache') || error.code === '42P01')) {
+    55→      tablesAvailable = false;
+    56→      tablesCheckTime = now;
+    57→      return false;
+    58→    }
+    59→    tablesAvailable = true;
+    60→    tablesCheckTime = now;
+    61→    return true;
+    62→  } catch {
+    63→    tablesAvailable = false;
+    64→    tablesCheckTime = now;
+    65→    return false;
+    66→  }
+    67→}
+    68→
+    69→/** Reset the tables-available cache (call after setupDatabase) */
+    70→export function resetTablesCache(): void {
+    71→  tablesAvailable = null;
+    72→  tablesCheckTime = 0;
+    73→}
+    74→
+    75→/** Export the client getter for external use */
+    76→export function getSupabaseClient(): SupabaseClient {
+    77→  return getSupabase();
+    78→}
+    79→
+    80→// =============================================================================
+    81→// Types (same as db-service.ts)
+    82→// =============================================================================
+    83→
+    84→export interface MissPatternInfo {
+    85→  patternKey: string;
+    86→  actualDozen: number;
+    87→  predictedDozens: number[];
+    88→  contextSnapshot: {
+    89→    entropy: number;
+    90→    gapStatus: string;
+    91→    streakStatus: string;
+    92→    patternType: string;
+    93→  };
+    94→  spinSequence: number[];
+    95→  missType: string;
+    96→  severity: number;
+    97→  occurrenceCount: number;
+    98→}
+    99→
+   100→export interface LearningInsight {
+   101→  totalPatterns: number;
+   102→  totalMissPatterns: number;
+   103→  topMissPatterns: MissPatternInfo[];
+   104→  preventionRules: PreventionRule[];
+   105→  confidenceAdjustment: number;
+   106→  dozenBlacklist: number[];
+   107→  dozenBoost: number[];
+   108→}
+   109→
+   110→export interface PreventionRule {
+   111→  condition: string;
+   112→  action: string;
+   113→  confidence: number;
+   114→  source: string;
+   115→}
+   116→
+   117→// =============================================================================
+   118→// Spin Storage — Table: spins
+   119→// =============================================================================
+   120→
+   121→export async function saveSpin(number: number, dozen: number, sessionId: string): Promise<string> {
+   122→  const sb = getSupabase();
+   123→  const { data, error } = await sb
+   124→    .from('spins')
+   125→    .insert({ number, dozen, session_id: sessionId })
+   126→    .select('id')
+   127→    .single()
+   128→    .abortSignal(AbortSignal.timeout(10000));
+   129→
+   130→  if (error) {
+   131→    // Mark tables as unavailable if schema error
+   132→    if (error.message.includes('does not exist') || error.message.includes('schema cache') || error.code === '42P01') {
+   133→      tablesAvailable = false;
+   134→      tablesCheckTime = Date.now();
+   135→    }
+   136→    throw new Error(`Supabase saveSpin error: ${error.message}`);
+   137→  }
+   138→  return data.id;
+   139→}
+   140→
+   141→export async function getRecentSpins(limit: number = 100): Promise<{ number: number; dozen: number; createdAt: Date }[]> {
+   142→  try {
+   143→    const sb = getSupabase();
+   144→
+   145→    // If a specific limit is requested, use a simple query
+   146→    if (limit && limit > 0) {
+   147→      const { data, error } = await sb
+   148→        .from('spins')
+   149→        .select('number, dozen, created_at')
+   150→        .order('created_at', { ascending: false })
+   151→        .limit(limit);
+   152→
+   153→      if (error) {
+   154→        if (error.message.includes('does not exist') || error.message.includes('schema cache') || error.code === '42P01') {
+   155→          console.warn('[Supabase] spins table does not exist yet.');
+   156→          return [];
+   157→        }
+   158→        throw new Error(`Supabase getRecentSpins error: ${error.message}`);
+   159→      }
+   160→      return (data || []).map((s: { number: number; dozen: number; created_at: string }) => ({
+   161→        number: s.number,
+   162→        dozen: s.dozen,
+   163→        createdAt: new Date(s.created_at),
+   164→      }));
+   165→    }
+   166→
+   167→    // 0 = no limit (load ALL spins) — use pagination to bypass Supabase's 1000-row default
+   168→    const allSpins: { number: number; dozen: number; createdAt: Date }[] = [];
+   169→    const PAGE_SIZE = 1000;
+   170→    let offset = 0;
+   171→    let hasMore = true;
+   172→
+   173→    while (hasMore) {
+   174→      const { data, error } = await sb
+   175→        .from('spins')
+   176→        .select('number, dozen, created_at')
+   177→        .order('created_at', { ascending: false })
+   178→        .range(offset, offset + PAGE_SIZE - 1);
+   179→
+   180→      if (error) {
+   181→        if (error.message.includes('does not exist') || error.message.includes('schema cache') || error.code === '42P01') {
+   182→          console.warn('[Supabase] spins table does not exist yet.');
+   183→          return [];
+   184→        }
+   185→        throw new Error(`Supabase getRecentSpins (paginated) error at offset ${offset}: ${error.message}`);
+   186→      }
+   187→
+   188→      const page = (data || []).map((s: { number: number; dozen: number; created_at: string }) => ({
+   189→        number: s.number,
+   190→        dozen: s.dozen,
+   191→        createdAt: new Date(s.created_at),
+   192→      }));
+   193→
+   194→      allSpins.push(...page);
+   195→
+   196→      if (page.length < PAGE_SIZE) {
+   197→        hasMore = false; // Last page — fewer than PAGE_SIZE results
+   198→      } else {
+   199→        offset += PAGE_SIZE;
+   200→      }
+   201→    }
+   202→
+   203→    console.log(`[Supabase] getRecentSpins(ALL): loaded ${allSpins.length} spins via pagination`);
+   204→    return allSpins;
+   205→  } catch (err) {
+   206→    if (err instanceof Error && (err.message.includes('credentials not configured') || err.message.includes('does not exist') || err.message.includes('schema cache'))) {
+   207→      return [];
+   208→    }
+   209→    throw err;
+   210→  }
+   211→}
+   212→
+   213→export async function getAllSpins(): Promise<{ number: number; dozen: number; createdAt: Date }[]> {
+   214→  const sb = getSupabase();
+   215→
+   216→  // Use pagination to bypass Supabase's 1000-row default limit
+   217→  const allSpins: { number: number; dozen: number; createdAt: Date }[] = [];
+   218→  const PAGE_SIZE = 1000;
+   219→  let offset = 0;
+   220→  let hasMore = true;
+   221→
+   222→  while (hasMore) {
+   223→    const { data, error } = await sb
+   224→      .from('spins')
+   225→      .select('number, dozen, created_at')
+   226→      .order('created_at', { ascending: false })
+   227→      .range(offset, offset + PAGE_SIZE - 1);
+   228→
+   229→    if (error) throw new Error(`Supabase getAllSpins (paginated) error at offset ${offset}: ${error.message}`);
+   230→
+   231→    const page = (data || []).map((s: { number: number; dozen: number; created_at: string }) => ({
+   232→      number: s.number,
+   233→      dozen: s.dozen,
+   234→      createdAt: new Date(s.created_at),
+   235→    }));
+   236→
+   237→    allSpins.push(...page);
+   238→
+   239→    if (page.length < PAGE_SIZE) {
+   240→      hasMore = false;
+   241→    } else {
+   242→      offset += PAGE_SIZE;
+   243→    }
+   244→  }
+   245→
+   246→  console.log(`[Supabase] getAllSpins: loaded ${allSpins.length} spins via pagination`);
+   247→  return allSpins;
+   248→}
+   249→
+   250→export async function getTotalSpinCount(): Promise<number> {
+   251→  try {
+   252→    const sb = getSupabase();
+   253→    const { count, error } = await sb
+   254→      .from('spins')
+   255→      .select('*', { count: 'exact', head: true });
+   256→
+   257→    if (error) {
+   258→      if (error.message.includes('does not exist') || error.message.includes('schema cache') || error.code === '42P01') {
+   259→        return 0;
+   260→      }
+   261→      throw new Error(`Supabase getTotalSpinCount error: ${error.message}`);
+   262→    }
+   263→    return count || 0;
+   264→  } catch (err) {
+   265→    if (err instanceof Error && (err.message.includes('credentials not configured') || err.message.includes('does not exist') || err.message.includes('schema cache'))) {
+   266→      return 0;
+   267→    }
+   268→    throw err;
+   269→  }
+   270→}
+   271→
+   272→// =============================================================================
+   273→// Prediction Storage & Verification — Table: predictions
+   274→// =============================================================================
+   275→
+   276→export async function savePrediction(
+   277→  triggerSpinId: string,
+   278→  predictedDozens: number[],
+   279→  patternType: string,
+   280→  confidence: number,
+   281→  source: string,
+   282→  systemLabel: string,
+   283→): Promise<string> {
+   284→  const sb = getSupabase();
+   285→  const { data, error } = await sb
+   286→    .from('predictions')
+   287→    .insert({
+   288→      spin_id: triggerSpinId,
+   289→      predicted_dozens: JSON.stringify(predictedDozens),
+   290→      pattern_type: patternType,
+   291→      confidence,
+   292→      source,
+   293→      system_label: systemLabel,
+   294→    })
+   295→    .select('id')
+   296→    .single();
+   297→
+   298→  if (error) throw new Error(`Supabase savePrediction error: ${error.message}`);
+   299→  return data.id;
+   300→}
+   301→
+   302→export async function verifyPendingPredictions(
+   303→  verifyingSpinId: string,
+   304→  actualDozen: number
+   305→): Promise<{ predictionId: string; wasWin: boolean; patternType: string; predictedDozens: number[]; source: string; systemLabel: string; confidence: number }[]> {
+   306→  const sb = getSupabase();
+   307→
+   308→  // Get all pending predictions (was_win IS NULL) — limit to recent 50 for speed
+   309→  const { data: pending, error: fetchError } = await sb
+   310→    .from('predictions')
+   311→    .select('*')
+   312→    .is('was_win', null)
+   313→    .order('created_at', { ascending: true })
+   314→    .limit(50)
+   315→    .abortSignal(AbortSignal.timeout(10000));
+   316→
+   317→  if (fetchError) {
+   318→    if (fetchError.message.includes('does not exist') || fetchError.message.includes('schema cache') || fetchError.code === '42P01') {
+   319→      return []; // Tables don't exist yet — return empty
+   320→    }
+   321→    throw new Error(`Supabase verifyPendingPredictions error: ${fetchError.message}`);
+   322→  }
+   323→
+   324→  const results: { predictionId: string; wasWin: boolean; patternType: string; predictedDozens: number[]; source: string; systemLabel: string; confidence: number }[] = [];
+   325→
+   326→  for (const pred of (pending || [])) {
+   327→    const predictedDozens: number[] = JSON.parse(pred.predicted_dozens);
+   328→    const wasWin = predictedDozens.includes(actualDozen);
+   329→
+   330→    const { error: updateError } = await sb
+   331→      .from('predictions')
+   332→      .update({
+   333→        was_win: wasWin,
+   334→        verified_at: new Date().toISOString(),
+   335→        verified_by_spin_id: verifyingSpinId,
+   336→      })
+   337→      .eq('id', pred.id);
+   338→
+   339→    if (updateError) {
+   340→      console.error('Failed to verify prediction:', updateError);
+   341→      continue;
+   342→    }
+   343→
+   344→    results.push({
+   345→      predictionId: pred.id,
+   346→      wasWin,
+   347→      patternType: pred.pattern_type,
+   348→      predictedDozens,
+   349→      source: pred.source,
+   350→      systemLabel: pred.system_label,
+   351→      confidence: pred.confidence,
+   352→    });
+   353→  }
+   354→
+   355→  return results;
+   356→}
+   357→
+   358→// =============================================================================
+   359→// Pattern Memory Persistence — Table: pattern_memory
+   360→// =============================================================================
+   361→
+   362→export interface PatternMemoryData {
+   363→  patternKey: string;
+   364→  predictedDozens: number[];
+   365→  hitCount: number;
+   366→  missCount: number;
+   367→  weight: number;
+   368→  emaWeight: number;
+   369→  bayesianPrior: number;
+   370→  bayesianPosterior: number;
+   371→}
+   372→
+   373→export async function savePatternMemory(data: PatternMemoryData): Promise<void> {
+   374→  const sb = getSupabase();
+   375→  const { error } = await sb
+   376→    .from('pattern_memory')
+   377→    .upsert({
+   378→      pattern_key: data.patternKey,
+   379→      predicted_dozens: JSON.stringify(data.predictedDozens),
+   380→      hit_count: data.hitCount,
+   381→      miss_count: data.missCount,
+   382→      weight: data.weight,
+   383→      ema_weight: data.emaWeight,
+   384→      bayesian_prior: data.bayesianPrior,
+   385→      bayesian_posterior: data.bayesianPosterior,
+   386→      last_seen_at: new Date().toISOString(),
+   387→    }, { onConflict: 'pattern_key' });
+   388→
+   389→  if (error) throw new Error(`Supabase savePatternMemory error: ${error.message}`);
+   390→}
+   391→
+   392→export async function loadAllPatternMemory(): Promise<PatternMemoryData[]> {
+   393→  const sb = getSupabase();
+   394→  const { data, error } = await sb
+   395→    .from('pattern_memory')
+   396→    .select('*');
+   397→
+   398→  if (error) throw new Error(`Supabase loadAllPatternMemory error: ${error.message}`);
+   399→  return (data || []).map((r: Record<string, unknown>) => ({
+   400→    patternKey: r.pattern_key as string,
+   401→    predictedDozens: JSON.parse(r.predicted_dozens as string),
+   402→    hitCount: r.hit_count as number,
+   403→    missCount: r.miss_count as number,
+   404→    weight: r.weight as number,
+   405→    emaWeight: r.ema_weight as number,
+   406→    bayesianPrior: r.bayesian_prior as number,
+   407→    bayesianPosterior: r.bayesian_posterior as number,
+   408→  }));
+   409→}
+   410→
+   411→export async function getPatternWeight(patternKey: string): Promise<number | null> {
+   412→  const sb = getSupabase();
+   413→  const { data, error } = await sb
+   414→    .from('pattern_memory')
+   415→    .select('ema_weight')
+   416→    .eq('pattern_key', patternKey)
+   417→    .single();
+   418→
+   419→  if (error || !data) return null;
+   420→  return data.ema_weight;
+   421→}
+   422→
+   423→// =============================================================================
+   424→// Miss Pattern Tracking & Prevention — Table: miss_patterns
+   425→// =============================================================================
+   426→
+   427→export async function recordMissPattern(
+   428→  patternKey: string,
+   429→  actualDozen: number,
+   430→  predictedDozens: number[],
+   431→  contextSnapshot: {
+   432→    entropy: number;
+   433→    gapStatus: string;
+   434→    streakStatus: string;
+   435→    patternType: string;
+   436→  },
+   437→  spinSequence: number[],
+   438→  missType: string,
+   439→  severity: number
+   440→): Promise<void> {
+   441→  const sb = getSupabase();
+   442→
+   443→  // Find or CREATE the pattern memory entry — CRITICAL FIX: auto-create if missing
+   444→  let patternMemoryId: string;
+   445→
+   446→  // NOTE: Use .limit(1) instead of .maybeSingle() because there may be
+   447→  // duplicate pattern_key rows, and .maybeSingle() errors on multiple rows.
+   448→  const { data: existingPMRows, error: pmError } = await sb
+   449→    .from('pattern_memory')
+   450→    .select('id')
+   451→    .eq('pattern_key', patternKey)
+   452→    .limit(1);
+   453→
+   454→  const existingPM = existingPMRows?.[0] || null;
+   455→
+   456→  if (existingPM) {
+   457→    patternMemoryId = existingPM.id;
+   458→  } else {
+   459→    // Auto-create pattern_memory entry so miss patterns can be recorded
+   460→    const { data: newPM, error: createError } = await sb
+   461→      .from('pattern_memory')
+   462→      .insert({
+   463→        pattern_key: patternKey,
+   464→        predicted_dozens: JSON.stringify(predictedDozens),
+   465→        hit_count: 0,
+   466→        miss_count: 1,
+   467→        weight: 0.5,
+   468→        ema_weight: 0.5,
+   469→        bayesian_prior: 0.5,
+   470→        bayesian_posterior: 0.5,
+   471→        last_seen_at: new Date().toISOString(),
+   472→      })
+   473→      .select('id')
+   474→      .single();
+   475→
+   476→    if (createError || !newPM) {
+   477→      console.error('Supabase recordMissPattern: failed to create pattern_memory:', createError);
+   478→      return;
+   479→    }
+   480→    patternMemoryId = newPM.id;
+   481→  }
+   482→
+   483→  // Check if this exact miss pattern already exists
+   484→  // NOTE: Use .limit(1) instead of .maybeSingle() because there may be
+   485→  // duplicate rows in the table, and .maybeSingle() errors on multiple rows.
+   486→  const { data: existingMissRows, error: emError } = await sb
+   487→    .from('miss_patterns')
+   488→    .select('id, occurrence_count, severity')
+   489→    .eq('pattern_memory_id', patternMemoryId)
+   490→    .eq('actual_dozen', actualDozen)
+   491→    .eq('predicted_dozens', JSON.stringify(predictedDozens))
+   492→    .eq('miss_type', missType)
+   493→    .limit(1);
+   494→
+   495→  if (emError) {
+   496→    console.error('Supabase recordMissPattern query error:', emError);
+   497→    return;
+   498→  }
+   499→
+   500→  const existingMiss = existingMissRows?.[0] || null;
+   501→
+   502→  if (existingMiss) {
+   503→    // Update occurrence count and severity
+   504→    const { error: updateError } = await sb
+   505→      .from('miss_patterns')
+   506→      .update({
+   507→        occurrence_count: (existingMiss.occurrence_count || 1) + 1,
+   508→        severity: Math.max(existingMiss.severity || 0, severity),
+   509→        last_occurred_at: new Date().toISOString(),
+   510→        context_snapshot: JSON.stringify(contextSnapshot),
+   511→        spin_sequence: JSON.stringify(spinSequence),
+   512→      })
+   513→      .eq('id', existingMiss.id);
+   514→
+   515→    if (updateError) console.error('Supabase recordMissPattern update error:', updateError);
+   516→  } else {
+   517→    // Create new miss pattern
+   518→    const { error: insertError } = await sb
+   519→      .from('miss_patterns')
+   520→      .insert({
+   521→        pattern_memory_id: patternMemoryId,
+   522→        actual_dozen: actualDozen,
+   523→        predicted_dozens: JSON.stringify(predictedDozens),
+   524→        context_snapshot: JSON.stringify(contextSnapshot),
+   525→        spin_sequence: JSON.stringify(spinSequence),
+   526→        miss_type: missType,
+   527→        severity,
+   528→      });
+   529→
+   530→    if (insertError) console.error('Supabase recordMissPattern insert error:', insertError);
+   531→  }
+   532→}
+   533→
+   534→export async function getMissPatternsForPattern(patternKey: string): Promise<MissPatternInfo[]> {
+   535→  const sb = getSupabase();
+   536→  const { data: patternMemory, error: pmError } = await sb
+   537→    .from('pattern_memory')
+   538→    .select('id')
+   539→    .eq('pattern_key', patternKey)
+   540→    .single();
+   541→
+   542→  if (pmError || !patternMemory) return [];
+   543→
+   544→  const { data: missPatterns, error: mpError } = await sb
+   545→    .from('miss_patterns')
+   546→    .select('*')
+   547→    .eq('pattern_memory_id', patternMemory.id);
+   548→
+   549→  if (mpError || !missPatterns) return [];
+   550→
+   551→  return missPatterns.map((mp: Record<string, unknown>) => ({
+   552→    patternKey,
+   553→    actualDozen: mp.actual_dozen as number,
+   554→    predictedDozens: JSON.parse(mp.predicted_dozens as string),
+   555→    contextSnapshot: JSON.parse(mp.context_snapshot as string),
+   556→    spinSequence: JSON.parse(mp.spin_sequence as string),
+   557→    missType: mp.miss_type as string,
+   558→    severity: mp.severity as number,
+   559→    occurrenceCount: mp.occurrence_count as number,
+   560→  }));
+   561→}
+   562→
+   563→export async function getTopMissPatterns(limit: number = 20): Promise<MissPatternInfo[]> {
+   564→  const sb = getSupabase();
+   565→  const { data, error } = await sb
+   566→    .from('miss_patterns')
+   567→    .select('*, pattern_memory(pattern_key)')
+   568→    .order('occurrence_count', { ascending: false })
+   569→    .order('severity', { ascending: false })
+   570→    .limit(limit);
+   571→
+   572→  if (error || !data) return [];
+   573→
+   574→  return data.map((mp: Record<string, unknown>) => ({
+   575→    patternKey: (mp.pattern_memory as Record<string, unknown>)?.pattern_key as string || 'unknown',
+   576→    actualDozen: mp.actual_dozen as number,
+   577→    predictedDozens: JSON.parse(mp.predicted_dozens as string),
+   578→    contextSnapshot: JSON.parse(mp.context_snapshot as string),
+   579→    spinSequence: JSON.parse(mp.spin_sequence as string),
+   580→    missType: mp.miss_type as string,
+   581→    severity: mp.severity as number,
+   582→    occurrenceCount: mp.occurrence_count as number,
+   583→  }));
+   584→}
+   585→
+   586→export async function generateLearningInsights(
+   587→  currentContext: {
+   588→    patternType: string;
+   589→    entropy: number;
+   590→    gapStatus: string;
+   591→    streakStatus: string;
+   592→    recentSequence: number[];
+   593→  }
+   594→): Promise<LearningInsight> {
+   595→  const sb = getSupabase();
+   596→
+   597→  // Quick check: if tables not available, return defaults immediately
+   598→  if (!(await areTablesAvailable())) {
+   599→    return {
+   600→      totalPatterns: 0, totalMissPatterns: 0, topMissPatterns: [],
+   601→      preventionRules: [], confidenceAdjustment: 0,
+   602→      dozenBlacklist: [], dozenBoost: [],
+   603→    };
+   604→  }
+   605→
+   606→  // Get pattern memory entries (limit for speed)
+   607→  const { data: allPatterns, error: patternsError } = await sb
+   608→    .from('pattern_memory')
+   609→    .select('*')
+   610→    .limit(100)
+   611→    .abortSignal(AbortSignal.timeout(5000));
+   612→
+   613→  if (patternsError) {
+   614→    console.error('Supabase generateLearningInsights error:', patternsError);
+   615→    return {
+   616→      totalPatterns: 0, totalMissPatterns: 0, topMissPatterns: [],
+   617→      preventionRules: [], confidenceAdjustment: 0,
+   618→      dozenBlacklist: [], dozenBoost: [],
+   619→    };
+   620→  }
+   621→
+   622→  const totalPatterns = (allPatterns || []).length;
+   623→  let totalMissPatterns = 0;
+   624→  const topMissPatterns: MissPatternInfo[] = [];
+   625→  const preventionRules: PreventionRule[] = [];
+   626→  const dozenMissCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+   627→  const dozenHitCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0 };
+   628→
+   629→  for (const pm of (allPatterns || [])) {
+   630→    // Get miss patterns for this pattern
+   631→    const { data: missPatterns } = await sb
+   632→      .from('miss_patterns')
+   633→      .select('*')
+   634→      .eq('pattern_memory_id', pm.id);
+   635→
+   636→    totalMissPatterns += (missPatterns || []).length;
+   637→
+   638→    for (const mp of (missPatterns || [])) {
+   639→      dozenMissCounts[mp.actual_dozen] = (dozenMissCounts[mp.actual_dozen] || 0) + (mp.occurrence_count || 1);
+   640→
+   641→      const predictedDozens: number[] = JSON.parse(mp.predicted_dozens);
+   642→      if (predictedDozens.includes(mp.actual_dozen)) {
+   643→        dozenHitCounts[mp.actual_dozen] = (dozenHitCounts[mp.actual_dozen] || 0) + (mp.occurrence_count || 1);
+   644→      }
+   645→
+   646→      if ((mp.occurrence_count || 1) >= 1 || (mp.severity || 0) >= 0.4) {
+   647→        topMissPatterns.push({
+   648→          patternKey: pm.pattern_key,
+   649→          actualDozen: mp.actual_dozen,
+   650→          predictedDozens,
+   651→          contextSnapshot: JSON.parse(mp.context_snapshot),
+   652→          spinSequence: JSON.parse(mp.spin_sequence),
+   653→          missType: mp.miss_type,
+   654→          severity: mp.severity,
+   655→          occurrenceCount: mp.occurrence_count,
+   656→        });
+   657→      }
+   658→
+   659→      const context = JSON.parse(mp.context_snapshot);
+   660→      const contextSimilarity = computeContextSimilarity(currentContext, context);
+   661→
+   662→      // FIXED: Lower thresholds — occurrence_count >= 1 (was 2), similarity > 0.25 (was 0.5)
+   663→      if (contextSimilarity > 0.25 && (mp.occurrence_count || 1) >= 1) {
+   664→        preventionRules.push({
+   665→          condition: `Pattern ${pm.pattern_key} in ${context.patternType}/${context.gapStatus} context`,
+   666→          action: `AVOID dozens ${predictedDozens.join(',')} — historically misses to D${mp.actual_dozen} (${mp.occurrence_count}x)`,
+   667→          confidence: Math.min(0.95, contextSimilarity * (0.5 + (mp.occurrence_count || 1) * 0.1)),
+   668→          source: mp.miss_type,
+   669→        });
+   670→      }
+   671→    }
+   672→  }
+   673→
+   674→  topMissPatterns.sort((a, b) => b.occurrenceCount - a.occurrenceCount);
+   675→
+   676→  // Compute dozen blacklist and boost lists — FIXED: lower thresholds
+   677→  const dozenBlacklist: number[] = [];
+   678→  const dozenBoost: number[] = [];
+   679→
+   680→  for (const d of [1, 2, 3]) {
+   681→    const missRate = dozenMissCounts[d] / Math.max(1, dozenMissCounts[d] + dozenHitCounts[d]);
+   682→    if (missRate > 0.45 && dozenMissCounts[d] >= 2) dozenBlacklist.push(d);
+   683→    if (missRate < 0.35 && dozenHitCounts[d] >= 2) dozenBoost.push(d);
+   684→  }
+   685→
+   686→  // Get recent predictions for confidence adjustment
+   687→  let confidenceAdjustment = 0;
+   688→  const { data: recentPreds } = await sb
+   689→    .from('predictions')
+   690→    .select('was_win')
+   691→    .not('was_win', 'is', null)
+   692→    .order('created_at', { ascending: false })
+   693→    .limit(20);
+   694→
+   695→  if (recentPreds && recentPreds.length >= 5) {
+   696→    const recentWinRate = recentPreds.filter(p => p.was_win === true).length / recentPreds.length;
+   697→    if (recentWinRate < 0.4) confidenceAdjustment = -0.15;
+   698→    else if (recentWinRate > 0.7) confidenceAdjustment = 0.1;
+   699→  }
+   700→
+   701→  return {
+   702→    totalPatterns,
+   703→    totalMissPatterns,
+   704→    topMissPatterns: topMissPatterns.slice(0, 10),
+   705→    preventionRules: preventionRules.slice(0, 10),
+   706→    confidenceAdjustment,
+   707→    dozenBlacklist,
+   708→    dozenBoost,
+   709→  };
+   710→}
+   711→
+   712→function computeContextSimilarity(
+   713→  current: { patternType: string; entropy: number; gapStatus: string; streakStatus: string },
+   714→  historical: { entropy: number; gapStatus: string; streakStatus: string; patternType: string }
+   715→): number {
+   716→  let score = 0;
+   717→  if (current.patternType === historical.patternType) score += 0.3;
+   718→  if (current.gapStatus === historical.gapStatus) score += 0.25;
+   719→  if (current.streakStatus === historical.streakStatus) score += 0.2;
+   720→  if (Math.abs(current.entropy - historical.entropy) < 0.3) score += 0.25;
+   721→  return score;
+   722→}
+   723→
+   724→// =============================================================================
+   725→// System Performance Tracking — Table: system_performance
+   726→// =============================================================================
+   727→
+   728→export async function recordSystemPerformance(
+   729→  systemName: string,
+   730→  contextKey: string,
+   731→  win: boolean
+   732→): Promise<void> {
+   733→  const sb = getSupabase();
+   734→
+   735→  const { data: existingRows, error: fetchError } = await sb
+   736→    .from('system_performance')
+   737→    .select('*')
+   738→    .eq('system_name', systemName)
+   739→    .eq('context_key', contextKey)
+   740→    .limit(1);
+   741→
+   742→  const existing = existingRows?.[0] || null;
+   743→
+   744→  if (fetchError) {
+   745→    console.error('Supabase recordSystemPerformance query error:', fetchError);
+   746→    return;
+   747→  }
+   748→
+   749→  if (existing) {
+   750→    const newTotal = (existing.total || 0) + 1;
+   751→    const newWins = (existing.wins || 0) + (win ? 1 : 0);
+   752→    const actualRate = newWins / newTotal;
+   753→    const emaAlpha = 0.1;
+   754→    const newEma = emaAlpha * actualRate + (1 - emaAlpha) * (existing.ema_win_rate || 0.5);
+   755→
+   756→    const { error: updateError } = await sb
+   757→      .from('system_performance')
+   758→      .update({
+   759→        wins: newWins,
+   760→        total: newTotal,
+   761→        ema_win_rate: newEma,
+   762→      })
+   763→      .eq('id', existing.id);
+   764→
+   765→    if (updateError) console.error('Supabase recordSystemPerformance update error:', updateError);
+   766→  } else {
+   767→    const { error: insertError } = await sb
+   768→      .from('system_performance')
+   769→      .insert({
+   770→        system_name: systemName,
+   771→        context_key: contextKey,
+   772→        wins: win ? 1 : 0,
+   773→        total: 1,
+   774→        ema_win_rate: win ? 0.55 : 0.45,
+   775→      });
+   776→
+   777→    if (insertError) console.error('Supabase recordSystemPerformance insert error:', insertError);
+   778→  }
+   779→}
+   780→
+   781→export async function getBestSystemForContext(contextKey: string): Promise<string> {
+   782→  const sb = getSupabase();
+   783→
+   784→  const { data, error } = await sb
+   785→    .from('system_performance')
+   786→    .select('system_name, ema_win_rate')
+   787→    .eq('context_key', contextKey)
+   788→    .gte('total', 3)
+   789→    .order('ema_win_rate', { ascending: false })
+   790→    .limit(1);
+   791→
+   792→  if (error || !data || data.length === 0 || data[0].ema_win_rate <= 0.5) {
+   793→    // Fall back to global best
+   794→    const { data: globalBest } = await sb
+   795→      .from('system_performance')
+   796→      .select('system_name')
+   797→      .gte('total', 5)
+   798→      .order('ema_win_rate', { ascending: false })
+   799→      .limit(1);
+   800→
+   801→    return globalBest && globalBest.length > 0 ? globalBest[0].system_name : 'combined';
+   802→  }
+   803→
+   804→  return data[0].system_name;
+   805→}
+   806→
+   807→// =============================================================================
+   808→// Global Stats — Table: global_stats
+   809→// =============================================================================
+   810→
+   811→export async function updateGlobalStat(key: string, value: string): Promise<void> {
+   812→  const sb = getSupabase();
+   813→  const { error } = await sb
+   814→    .from('global_stats')
+   815→    .upsert({ key, value }, { onConflict: 'key' });
+   816→
+   817→  if (error) console.error('Supabase updateGlobalStat error:', error);
+   818→}
+   819→
+   820→export async function getGlobalStat(key: string): Promise<string | null> {
+   821→  const sb = getSupabase();
+   822→  const { data, error } = await sb
+   823→    .from('global_stats')
+   824→    .select('value')
+   825→    .eq('key', key)
+   826→    .single();
+   827→
+   828→  if (error || !data) return null;
+   829→  return data.value;
+   830→}
+   831→
+   832→// =============================================================================
+   833→// Bulk Save
+   834→// =============================================================================
+   835→
+   836→export interface PatternMemoryEntry {
+   837→  patternKey: string;
+   838→  predictedDozens: number[];
+   839→  hitCount: number;
+   840→  missCount: number;
+   841→  weight: number;
+   842→  emaWeight: number;
+   843→  bayesianPrior: number;
+   844→  bayesianPosterior: number;
+   845→}
+   846→
+   847→export async function bulkSavePatternMemory(entries: PatternMemoryEntry[]): Promise<void> {
+   848→  // FIXED: Increased from 10 to 50 — more patterns saved = better miss tracking
+   849→  const MAX_ENTRIES = 50;
+   850→  const sorted = [...entries].sort((a, b) =>
+   851→    (b.hitCount + b.missCount) - (a.hitCount + a.missCount)
+   852→  );
+   853→  const toSave = sorted.slice(0, MAX_ENTRIES);
+   854→
+   855→  for (const entry of toSave) {
+   856→    try {
+   857→      await savePatternMemory(entry);
+   858→    } catch {
+   859→      // Skip failed saves
+   860→    }
+   861→  }
+   862→}
+   863→
+   864→// =============================================================================
+   865→// Get persistent stats for UI
+   866→// =============================================================================
+   867→
+   868→export async function getPersistentStats(): Promise<{
+   869→  totalSpins: number;
+   870→  totalPredictions: number;
+   871→  totalWins: number;
+   872→  totalMisses: number;
+   873→  globalWinRate: number;
+   874→  totalPatternsLearned: number;
+   875→  totalMissPatterns: number;
+   876→  bestSystem: string;
+   877→  recentWinRate: number;
+   878→}> {
+   879→  const sb = getSupabase();
+   880→
+   881→  try {
+   882→    const [spinsResult, predictionsResult, winsResult, missesResult, patternsResult, missPatternsResult] = await Promise.all([
+   883→      sb.from('spins').select('*', { count: 'exact', head: true }),
+   884→      sb.from('predictions').select('*', { count: 'exact', head: true }).not('was_win', 'is', null),
+   885→      sb.from('predictions').select('*', { count: 'exact', head: true }).eq('was_win', true),
+   886→      sb.from('predictions').select('*', { count: 'exact', head: true }).eq('was_win', false),
+   887→      sb.from('pattern_memory').select('*', { count: 'exact', head: true }),
+   888→      sb.from('miss_patterns').select('*', { count: 'exact', head: true }),
+   889→    ]);
+   890→
+   891→    const totalSpins = spinsResult.count || 0;
+   892→    const totalPredictions = predictionsResult.count || 0;
+   893→    const totalWins = winsResult.count || 0;
+   894→    const totalMisses = missesResult.count || 0;
+   895→    const totalPatternsLearned = patternsResult.count || 0;
+   896→    const totalMissPatterns = missPatternsResult.count || 0;
+   897→    const globalWinRate = totalPredictions > 0 ? totalWins / totalPredictions : 0;
+   898→
+   899→    // Recent win rate
+   900→    const { data: recentPreds } = await sb
+   901→      .from('predictions')
+   902→      .select('was_win')
+   903→      .not('was_win', 'is', null)
+   904→      .order('created_at', { ascending: false })
+   905→      .limit(20);
+   906→
+   907→    const recentWins = (recentPreds || []).filter(p => p.was_win === true).length;
+   908→    const recentWinRate = (recentPreds || []).length > 0 ? recentWins / (recentPreds || []).length : 0;
+   909→
+   910→    const bestSystem = await getBestSystemForContext('global');
+   911→
+   912→    return {
+   913→      totalSpins,
+   914→      totalPredictions,
+   915→      totalWins,
+   916→      totalMisses,
+   917→      globalWinRate,
+   918→      totalPatternsLearned,
+   919→      totalMissPatterns,
+   920→      bestSystem,
+   921→      recentWinRate,
+   922→    };
+   923→  } catch (error) {
+   924→    console.error('Supabase getPersistentStats error:', error);
+   925→    return {
+   926→      totalSpins: 0, totalPredictions: 0, totalWins: 0, totalMisses: 0,
+   927→      globalWinRate: 0, totalPatternsLearned: 0, totalMissPatterns: 0,
+   928→      bestSystem: 'combined', recentWinRate: 0,
+   929→    };
+   930→  }
+   931→}
+   932→
+   933→// =============================================================================
+   934→// Settings — Table: settings
+   935→// =============================================================================
+   936→
+   937→export async function getSetting(key: string): Promise<{ data: string | null; error: string | null }> {
+   938→  try {
+   939→    const sb = getSupabase();
+   940→    const { data, error } = await sb
+   941→      .from('settings')
+   942→      .select('value')
+   943→      .eq('key', key)
+   944→      .single();
+   945→
+   946→    if (error || !data) return { data: null, error: error?.message || 'Not found' };
+   947→    return { data: data.value, error: null };
+   948→  } catch (err) {
+   949→    return { data: null, error: String(err) };
+   950→  }
+   951→}
+   952→
+   953→export async function setSetting(key: string, value: string): Promise<void> {
+   954→  const sb = getSupabase();
+   955→  const { error } = await sb
+   956→    .from('settings')
+   957→    .upsert({ key, value }, { onConflict: 'key' });
+   958→
+   959→  if (error) console.error('Supabase setSetting error:', error);
+   960→}
+   961→
+   962→// =============================================================================
+   963→// Prediction History — Table: prediction_history
+   964→// Stores every WIN/MISS result persistently for consistent display across refreshes
+   965→// =============================================================================
+   966→
+   967→export interface PredictionHistoryEntry {
+   968→  uniqueId: number;
+   969→  result: string;
+   970→  triggerNumber: number;
+   971→  totalNumber: number;
+   972→  isWin: boolean;
+   973→  explanation: string;
+   974→  system1Result: string;
+   975→  system2Result: string;
+   976→  system3Result: string;
+   977→  combinedResult: string;
+   978→  patternType: string;
+   979→  system1Win?: boolean;
+   980→  system2Win?: boolean;
+   981→  system3Win?: boolean;
+   982→  combinedWin?: boolean;
+   983→  predictedDozens: number[];
+   984→  actualDozen: number;
+   985→  confidence: number;
+   986→  source: string;
+   987→}
+   988→
+   989→/** Save a single prediction history entry to Supabase */
+   990→export async function savePredictionHistoryEntry(
+   991→  entry: PredictionHistoryEntry,
+   992→  sessionId: string = 'default',
+   993→): Promise<void> {
+   994→  try {
+   995→    const sb = getSupabase();
+   996→    const { error } = await sb
+   997→      .from('prediction_history')
+   998→      .insert({
+   999→        session_id: sessionId,
+  1000→        unique_id: entry.uniqueId,
+  1001→        result: entry.result,
+  1002→        trigger_number: entry.triggerNumber,
+  1003→        total_number: entry.totalNumber,
+  1004→        is_win: entry.isWin,
+  1005→        explanation: entry.explanation,
+  1006→        system1_result: entry.system1Result,
+  1007→        system2_result: entry.system2Result,
+  1008→        system3_result: entry.system3Result,
+  1009→        combined_result: entry.combinedResult,
+  1010→        pattern_type: entry.patternType,
+  1011→        system1_win: entry.system1Win ?? null,
+  1012→        system2_win: entry.system2Win ?? null,
+  1013→        system3_win: entry.system3Win ?? null,
+  1014→        combined_win: entry.combinedWin ?? null,
+  1015→        predicted_dozens: JSON.stringify(entry.predictedDozens),
+  1016→        actual_dozen: entry.actualDozen,
+  1017→        confidence: entry.confidence,
+  1018→        source: entry.source,
+  1019→      });
+  1020→    if (error) {
+  1021→      // Silently ignore — table might not exist yet
+  1022→      if (!error.message.includes('does not exist') && !error.message.includes('schema cache')) {
+  1023→        console.error('Supabase savePredictionHistoryEntry error:', error.message);
+  1024→      }
+  1025→    }
+  1026→  } catch {
+  1027→    // Silently ignore — prediction history persistence is non-critical
+  1028→  }
+  1029→}
+  1030→
+  1031→/** Load prediction history from Supabase (most recent entries first, limited) */
+  1032→export async function loadPredictionHistory(
+  1033→  sessionId: string = 'default',
+  1034→  limit: number = 500,
+  1035→): Promise<PredictionHistoryEntry[]> {
+  1036→  try {
+  1037→    const sb = getSupabase();
+  1038→    const { data, error } = await sb
+  1039→      .from('prediction_history')
+  1040→      .select('*')
+  1041→      .eq('session_id', sessionId)
+  1042→      .order('created_at', { ascending: true })
+  1043→      .limit(limit)
+  1044→      .abortSignal(AbortSignal.timeout(15000));
+  1045→
+  1046→    if (error) {
+  1047→      if (error.message.includes('does not exist') || error.message.includes('schema cache') || error.code === '42P01') {
+  1048→        return []; // Table doesn't exist yet
+  1049→      }
+  1050→      console.error('Supabase loadPredictionHistory error:', error.message);
+  1051→      return [];
+  1052→    }
+  1053→
+  1054→    if (!data || data.length === 0) return [];
+  1055→
+  1056→    return data.map((row: Record<string, unknown>) => ({
+  1057→      uniqueId: row.unique_id as number,
+  1058→      result: row.result as string,
+  1059→      triggerNumber: row.trigger_number as number,
+  1060→      totalNumber: row.total_number as number,
+  1061→      isWin: row.is_win as boolean,
+  1062→      explanation: row.explanation as string,
+  1063→      system1Result: row.system1_result as string,
+  1064→      system2Result: row.system2_result as string,
+  1065→      system3Result: row.system3_result as string,
+  1066→      combinedResult: row.combined_result as string,
+  1067→      patternType: row.pattern_type as string,
+  1068→      system1Win: row.system1_win as boolean | undefined,
+  1069→      system2Win: row.system2_win as boolean | undefined,
+  1070→      system3Win: row.system3_win as boolean | undefined,
+  1071→      combinedWin: row.combined_win as boolean | undefined,
+  1072→      predictedDozens: JSON.parse(row.predicted_dozens as string || '[]'),
+  1073→      actualDozen: row.actual_dozen as number,
+  1074→      confidence: row.confidence as number,
+  1075→      source: row.source as string,
+  1076→    }));
+  1077→  } catch (err) {
+  1078→    console.error('Supabase loadPredictionHistory error:', err);
+  1079→    return [];
+  1080→  }
+  1081→}
+  1082→
+  1083→/** Get the count of stored prediction history entries */
+  1084→export async function getPredictionHistoryCount(
+  1085→  sessionId: string = 'default',
+  1086→): Promise<number> {
+  1087→  try {
+  1088→    const sb = getSupabase();
+  1089→    const { count, error } = await sb
+  1090→      .from('prediction_history')
+  1091→      .select('*', { count: 'exact', head: true })
+  1092→      .eq('session_id', sessionId)
+  1093→      .abortSignal(AbortSignal.timeout(5000));
+  1094→
+  1095→    if (error) return 0;
+  1096→    return count || 0;
+  1097→  } catch {
+  1098→    return 0;
+  1099→  }
+  1100→}
+  1101→
+  1102→// =============================================================================
+  1103→// Auto-Create Tables — Ensures prediction_history table exists
+  1104→// =============================================================================
+  1105→
+  1106→/** Check if prediction_history table exists, and create it if not */
+  1107→export async function ensurePredictionHistoryTable(): Promise<boolean> {
+  1108→  try {
+  1109→    const sb = getSupabase();
+  1110→    // Try a simple select to check if the table exists
+  1111→    const { error: checkError } = await sb
+  1112→      .from('prediction_history')
+  1113→      .select('id')
+  1114→      .limit(1)
+  1115→      .abortSignal(AbortSignal.timeout(5000));
+  1116→
+  1117→    if (!checkError) {
+  1118→      return true; // Table exists
+  1119→    }
+  1120→
+  1121→    // If error is "does not exist", we need to create it
+  1122→    if (checkError.message.includes('does not exist') || checkError.message.includes('schema cache') || checkError.code === '42P01') {
+  1123→      console.log('[Supabase] prediction_history table does not exist — attempting auto-create...');
+  1124→      // We can't create tables via REST API, but we can try using a workaround
+  1125→      // by creating it via an insert that will auto-create the table if RLS allows
+  1126→      // Actually, we CANNOT create tables via REST API. Return false and inform user.
+  1127→      console.log('[Supabase] Cannot auto-create table via REST API. Please run supabase-schema.sql in Supabase Dashboard.');
+  1128→      return false;
+  1129→    }
+  1130→
+  1131→    return false;
+  1132→  } catch {
+  1133→    return false;
+  1134→  }
+  1135→}
+  1136→

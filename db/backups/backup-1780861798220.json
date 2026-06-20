@@ -1,0 +1,1797 @@
+{
+  "version": "4.2",
+  "exportedAt": "2026-06-07T19:49:58.220Z",
+  "spins": [
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-07T19:49:28.673Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-07T19:49:22.131Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-07T14:02:56.604Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-07T14:02:02.620Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-07T14:01:02.181Z"
+    },
+    {
+      "number": 17,
+      "dozen": 2,
+      "createdAt": "2026-06-07T14:00:58.056Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:08.373Z"
+    },
+    {
+      "number": 3,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:08.303Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:08.175Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:08.111Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:08.046Z"
+    },
+    {
+      "number": 20,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:13:07.979Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:07.913Z"
+    },
+    {
+      "number": 17,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:13:07.788Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:07.727Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:07.661Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:07.599Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:07.535Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:07.416Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:07.352Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:07.288Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:07.226Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:07.135Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:13:07.018Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.958Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:13:06.896Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.854Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.809Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.717Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.677Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.637Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:13:06.597Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.557Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:13:06.465Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:13:06.420Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:13:06.351Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.613Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.536Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.390Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.319Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.256Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.195Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.130Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:50.020Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.960Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.897Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.800Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.734Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.618Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.550Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.486Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.422Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:12:49.355Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:49.249Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:49.203Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:49.151Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:49.097Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:49.043Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:12:48.925Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:48.875Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:12:48.801Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:12:48.749Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:12:48.690Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.894Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.828Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.761Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.690Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.623Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.497Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.429Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.364Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.294Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.229Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.105Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:45.015Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:44.949Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:44.883Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:44.810Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:44.679Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:44.610Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:44.560Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:44.514Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:44.469Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:44.366Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:44.321Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:11:44.270Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:44.221Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:11:44.176Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:11:44.049Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:43.994Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:11.130Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:11.070Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:11.007Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.884Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.823Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.761Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.698Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.635Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.510Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.445Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.381Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.317Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.245Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.126Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:10.058Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:11:09.989Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.942Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.892Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.790Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.738Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.689Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:11:09.645Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.597Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:11:09.496Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:11:09.451Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:11:09.384Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.712Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.644Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.515Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.447Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.377Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.305Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.234Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.104Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:13.013Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:12.946Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:12.874Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:12.802Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:12.656Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:10:12.587Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:12.537Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:12.491Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:12.445Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:12.338Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:12.293Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:10:12.243Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:12.193Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:10:12.145Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:10:12.009Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:10:11.957Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.698Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.632Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.568Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.437Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.364Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.298Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.236Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.174Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:57.013Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:56.949Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:56.884Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:56.813Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:56.749Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:56.616Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:08:56.549Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:56.499Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:56.454Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:56.404Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:56.277Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:56.224Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:08:56.162Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:56.107Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:08:56.052Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:08:55.910Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:08:55.853Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:43.121Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:43.061Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.998Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.877Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.811Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.741Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.679Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.617Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.501Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.434Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.366Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:07:42.305Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:42.262Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:42.165Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:42.117Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:42.076Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:42.034Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:07:41.993Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:41.900Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:07:41.857Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:07:41.796Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:07:41.743Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.575Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.456Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.391Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.324Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.229Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.163Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:34.034Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:33.966Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:33.903Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:33.838Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:33.770Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:33.649Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.605Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.557Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.510Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.464Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.356Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:33.295Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.239Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:33.192Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:33.143Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:33.039Z"
+    },
+    {
+      "number": 13,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:17.973Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:17.909Z"
+    },
+    {
+      "number": 20,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:17.843Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:17.778Z"
+    },
+    {
+      "number": 17,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:17.657Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:17.593Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:17.529Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:17.464Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:17.398Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:17.254Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:17.193Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:17.123Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:17.054Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:16.988Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:16.870Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:16.803Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.734Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:06:16.668Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.620Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.522Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.476Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.429Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.385Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:16.316Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.218Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:16.172Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:06:16.126Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:06:16.074Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.936Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.813Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.733Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.658Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.591Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.523Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.394Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.321Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.245Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.179Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:39.113Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:38.970Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.918Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.868Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.826Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.779Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.692Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:38.648Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.601Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:38.550Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:38.498Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:38.403Z"
+    },
+    {
+      "number": 36,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.836Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.773Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.674Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.611Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.504Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.436Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.373Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.309Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.247Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.138Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.075Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:25.013Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.967Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.925Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.832Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.788Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.744Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:24.682Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.638Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:24.546Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:24.501Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:24.452Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:05:13.485Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:13.438Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:13.344Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:13.299Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:13.254Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:13.207Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:05:13.161Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:05:13.042Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.470Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.407Z"
+    },
+    {
+      "number": 34,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.345Z"
+    },
+    {
+      "number": 26,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.277Z"
+    },
+    {
+      "number": 31,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.162Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.097Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:52.029Z"
+    },
+    {
+      "number": 29,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:51.962Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:51.894Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T10:04:51.781Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:04:51.735Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:04:51.686Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:04:51.641Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:04:51.592Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:04:51.501Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T10:04:51.458Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T10:04:51.394Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:06:01.014Z"
+    },
+    {
+      "number": 18,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:06:00.968Z"
+    },
+    {
+      "number": 9,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.875Z"
+    },
+    {
+      "number": 30,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:06:00.831Z"
+    },
+    {
+      "number": 22,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:06:00.783Z"
+    },
+    {
+      "number": 10,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.738Z"
+    },
+    {
+      "number": 3,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.659Z"
+    },
+    {
+      "number": 35,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:06:00.566Z"
+    },
+    {
+      "number": 15,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:06:00.513Z"
+    },
+    {
+      "number": 6,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.462Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:06:00.411Z"
+    },
+    {
+      "number": 11,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.364Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.263Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:06:00.210Z"
+    },
+    {
+      "number": 17,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:06:00.163Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:06:00.114Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:06:00.063Z"
+    },
+    {
+      "number": 12,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:05:59.964Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:05:59.912Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:05:59.863Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:05:59.816Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T08:05:59.739Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:05:59.639Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T08:05:59.589Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T08:05:59.536Z"
+    },
+    {
+      "number": 8,
+      "dozen": 1,
+      "createdAt": "2026-06-06T07:13:31.654Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T07:13:30.383Z"
+    },
+    {
+      "number": 16,
+      "dozen": 2,
+      "createdAt": "2026-06-06T07:13:29.116Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T07:13:27.848Z"
+    },
+    {
+      "number": 4,
+      "dozen": 1,
+      "createdAt": "2026-06-06T07:13:16.786Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T07:10:51.727Z"
+    },
+    {
+      "number": 15,
+      "dozen": 2,
+      "createdAt": "2026-06-06T07:09:03.813Z"
+    },
+    {
+      "number": 3,
+      "dozen": 1,
+      "createdAt": "2026-06-06T07:07:21.049Z"
+    },
+    {
+      "number": 25,
+      "dozen": 3,
+      "createdAt": "2026-06-06T07:04:48.332Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T07:04:47.400Z"
+    },
+    {
+      "number": 2,
+      "dozen": 1,
+      "createdAt": "2026-06-06T07:04:46.448Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T06:12:08.888Z"
+    },
+    {
+      "number": 27,
+      "dozen": 3,
+      "createdAt": "2026-06-06T05:32:32.150Z"
+    },
+    {
+      "number": 33,
+      "dozen": 3,
+      "createdAt": "2026-06-06T05:32:24.036Z"
+    },
+    {
+      "number": 21,
+      "dozen": 2,
+      "createdAt": "2026-06-06T05:32:19.678Z"
+    },
+    {
+      "number": 22,
+      "dozen": 2,
+      "createdAt": "2026-06-06T05:32:18.629Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T05:32:17.140Z"
+    },
+    {
+      "number": 24,
+      "dozen": 2,
+      "createdAt": "2026-06-06T05:32:15.498Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T05:32:14.652Z"
+    },
+    {
+      "number": 1,
+      "dozen": 1,
+      "createdAt": "2026-06-06T04:03:44.806Z"
+    },
+    {
+      "number": 28,
+      "dozen": 3,
+      "createdAt": "2026-06-06T03:41:18.177Z"
+    },
+    {
+      "number": 19,
+      "dozen": 2,
+      "createdAt": "2026-06-06T03:41:18.170Z"
+    },
+    {
+      "number": 7,
+      "dozen": 1,
+      "createdAt": "2026-06-06T03:41:18.161Z"
+    },
+    {
+      "number": 32,
+      "dozen": 3,
+      "createdAt": "2026-06-06T03:38:27.868Z"
+    },
+    {
+      "number": 23,
+      "dozen": 2,
+      "createdAt": "2026-06-06T03:38:25.657Z"
+    },
+    {
+      "number": 14,
+      "dozen": 2,
+      "createdAt": "2026-06-06T03:38:22.536Z"
+    },
+    {
+      "number": 5,
+      "dozen": 1,
+      "createdAt": "2026-06-06T03:38:19.794Z"
+    }
+  ],
+  "totalSpins": 358
+}
